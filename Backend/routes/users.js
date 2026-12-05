@@ -27,7 +27,12 @@ router.get('/', protect, authorize('admin'), async (req, res) => {
 // @access  Private
 router.get('/:id', protect, async (req, res) => {
   try {
-    const user = await User.findById(req.params.id).select('-password');
+    const isSelfOrAdmin = req.user.role === 'admin' || req.user._id.toString() === req.params.id;
+    // Other users only get public fields, not phone numbers or addresses
+    const fields = isSelfOrAdmin
+      ? '-password'
+      : 'fullName role profile.specialization profile.yearsOfExperience profile.courtId';
+    const user = await User.findById(req.params.id).select(fields);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
@@ -48,24 +53,32 @@ router.put('/:id', protect, async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to update this profile' });
     }
 
-    const { fullName, email, profile } = req.body;
-    const updateData = {};
-
-    if (fullName) updateData.fullName = fullName;
-    if (email) updateData.email = email;
-    if (profile) updateData.profile = { ...req.user.profile, ...profile };
-
-    const user = await User.findByIdAndUpdate(
-      req.params.id,
-      { $set: updateData },
-      { new: true }
-    ).select('-password');
-
+    const user = await User.findById(req.params.id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    res.json(user);
+    const { fullName, email, profile } = req.body;
+    if (fullName) user.fullName = fullName;
+    if (email) user.email = email;
+
+    if (profile && typeof profile === 'object') {
+      // The credentials an admin checked when approving the account can only be changed by an admin
+      const VERIFIED_FIELDS = ['barNumber', 'courtId'];
+      for (const [key, value] of Object.entries(profile)) {
+        if (VERIFIED_FIELDS.includes(key) && req.user.role !== 'admin') {
+          return res.status(403).json({ message: `Only an administrator can change ${key}` });
+        }
+        if (!User.schema.path(`profile.${key}`)) {
+          return res.status(400).json({ message: `Unknown profile field: ${key}` });
+        }
+        user.set(`profile.${key}`, value);
+      }
+    }
+
+    await user.save();
+    const { password, ...safeUser } = user.toObject();
+    res.json(safeUser);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error' });
@@ -80,6 +93,9 @@ router.put('/:id/status', protect, authorize('admin'), async (req, res) => {
     const { status } = req.body;
     if (!['active', 'inactive', 'pending', 'suspended'].includes(status)) {
       return res.status(400).json({ message: 'Invalid status' });
+    }
+    if (req.user._id.toString() === req.params.id) {
+      return res.status(400).json({ message: "You can't change your own account status" });
     }
 
     const user = await User.findByIdAndUpdate(
@@ -109,7 +125,7 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    await user.remove();
+    await user.deleteOne(); // user.remove() no longer exists in Mongoose 7
     res.json({ message: 'User removed' });
   } catch (error) {
     console.error(error);

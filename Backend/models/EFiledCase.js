@@ -104,8 +104,27 @@ const eFiledCaseSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
   },
+  // The user who submitted the filing. Always set on create; older cases get it from
+  // scripts/migrate_plan1.js. Not marked required so un-migrated cases can still be saved.
+  filedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    index: true
+  },
+  // The litigant's own account, when they have one (they filed it, or were linked later).
+  // `litigant` above only holds their details as text.
+  litigantUser: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    index: true
+  },
   documents: [{
     title: String,
+    // Cloudinary id of the private file. Open it via GET /api/efiled-cases/:id/documents/:docId/url
+    publicId: String,
+    mimeType: String,
+    size: Number,
+    // Only set on documents added before real uploads existed (those links never worked)
     fileUrl: String,
     uploadedBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -131,6 +150,9 @@ const eFiledCaseSchema = new mongoose.Schema({
 }, {
   timestamps: true
 });
+
+eFiledCaseSchema.index({ assignedJudge: 1 });
+eFiledCaseSchema.index({ assignedLawyer: 1 });
 
 // Add text index for search functionality
 eFiledCaseSchema.index({ 

@@ -4,6 +4,7 @@ const { protect } = require('../middleware/auth');
 const EFiledCase = require('../models/EFiledCase');
 const Meeting = require('../models/Meeting');
 const User = require('../models/User');
+const { caseFilterFor } = require('../utils/caseAccess');
 
 // @route   GET /api/analytics/dashboard
 // @desc    Get dashboard statistics
@@ -13,24 +14,32 @@ router.get('/dashboard', protect, async (req, res) => {
     const userId = req.user._id;
     const userRole = req.user.role;
 
-    // Get basic case counts
-    const totalCases = await EFiledCase.countDocuments();
-    const activeCases = await EFiledCase.countDocuments({ status: 'approved' });
-    const processingCases = await EFiledCase.countDocuments({ status: 'processing' });
-    const pendingCases = await EFiledCase.countDocuments({ status: 'pending' });
+    // Counts only include cases this user is allowed to see (admins: all)
+    const scope = caseFilterFor(req.user);
+    const totalCases = await EFiledCase.countDocuments(scope);
+    const activeCases = await EFiledCase.countDocuments({ ...scope, status: 'approved' });
+    const processingCases = await EFiledCase.countDocuments({ ...scope, status: 'processing' });
+    const pendingCases = await EFiledCase.countDocuments({ ...scope, status: 'pending' });
+
+    // Upcoming hearings this user takes part in (previously every meeting in the system)
+    const myUpcomingMeetings = () => Meeting.find({
+      participants: userId,
+      status: { $in: ['scheduled', 'ongoing'] },
+      scheduledAt: { $gte: new Date(Date.now() - 8 * 60 * 60 * 1000) }
+    })
+      .populate('participants', 'fullName')
+      .sort({ scheduledAt: 1 })
+      .limit(10);
 
     // Get role-specific data
     let roleSpecificData = {};
     
     if (userRole === 'judge') {
       // For judges, get cases they might be assigned to and meetings they host
-      const judgeMeetings = await Meeting.find()
-        .populate('participants', 'fullName email')
-        .sort({ scheduledAt: 1 })
-        .limit(10);
+      const judgeMeetings = await myUpcomingMeetings();
       
-      // Get recent cases (judges would see all cases for now, but in real system would be assigned cases)
-      const recentCases = await EFiledCase.find({ status: 'approved' })
+      // Recent cases assigned to this judge
+      const recentCases = await EFiledCase.find({ ...scope, status: 'approved' })
         .sort({ createdAt: -1 })
         .limit(5);
 
@@ -41,14 +50,14 @@ router.get('/dashboard', protect, async (req, res) => {
           const meetingDate = new Date(m.scheduledAt);
           return meetingDate.toDateString() === today.toDateString();
         }).length,
-        casesResolved: await EFiledCase.countDocuments({ status: 'approved' }),
+        casesResolved: activeCases,
         caseBacklog: pendingCases,
         upcomingHearings: judgeMeetings.slice(0, 3).map(meeting => ({
           id: meeting._id,
           title: meeting.title,
           date: meeting.scheduledAt,
           participants: meeting.participants.length,
-          type: meeting.agenda || 'Hearing'
+          type: 'Hearing'
         })),
         recentRulings: recentCases.map(case_ => ({
           id: case_._id,
@@ -60,10 +69,7 @@ router.get('/dashboard', protect, async (req, res) => {
       };
     } else if (userRole === 'lawyer') {
       // For lawyers, get their cases and meetings
-      const lawyerMeetings = await Meeting.find()
-        .populate('participants', 'fullName email')
-        .sort({ scheduledAt: 1 })
-        .limit(10);
+      const lawyerMeetings = await myUpcomingMeetings();
 
       roleSpecificData = {
         clientCases: activeCases,
@@ -73,18 +79,16 @@ router.get('/dashboard', protect, async (req, res) => {
           date: meeting.scheduledAt,
           participants: meeting.participants.length
         })),
-        activeClients: await EFiledCase.distinct('litigant.name').length,
+        activeClients: (await EFiledCase.distinct('litigant.name', scope)).length,
         casesWon: Math.floor(activeCases * 0.7) // Mock data for now
       };
     } else if (userRole === 'litigant') {
-      // For litigants, get their specific cases
-      const userCases = await EFiledCase.find({ 'litigant.name': req.user.fullName });
+      // For litigants, only cases linked to their account (matching by name leaked other people's cases)
+      const userCases = await EFiledCase.find(scope);
       
       roleSpecificData = {
         myCases: userCases,
-        upcomingMeetings: await Meeting.find()
-          .populate('participants', 'fullName email')
-          .limit(3)
+        upcomingMeetings: (await myUpcomingMeetings()).slice(0, 3)
       };
     } else if (userRole === 'admin') {
       // For admins, get system-wide statistics
@@ -106,6 +110,7 @@ router.get('/dashboard', protect, async (req, res) => {
 
     // Get cases by type
     const casesByType = await EFiledCase.aggregate([
+      { $match: scope },
       {
         $group: {
           _id: '$case.caseType',

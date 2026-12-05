@@ -9,7 +9,7 @@ const userRoutes = require('./routes/users');
 const caseRoutes = require('./routes/efiledCases');
 const meetingRoutes = require('./routes/meeting');
 const analyticsRoutes = require('./routes/analytics');
-const documentRoutes = require('./routes/documents');
+const chatRoutes = require('./routes/chat');
 const swaggerUi = require('swagger-ui-express');
 const swaggerJsdoc = require('swagger-jsdoc');
 
@@ -62,10 +62,7 @@ app.use('/api/users', userRoutes);
 app.use('/api/efiled-cases', caseRoutes);
 app.use('/api/meeting', meetingRoutes);
 app.use('/api/analytics', analyticsRoutes);
-app.use('/api/documents', documentRoutes);
-const uploadsDir = require('path').join(__dirname, 'uploads');
-require('fs').mkdirSync(uploadsDir, { recursive: true }); // multer crashes if this folder is missing
-app.use('/uploads', express.static(uploadsDir));
+app.use('/api/chat', chatRoutes);
 
 // Swagger API docs at /api-docs
 const swaggerSpec = swaggerJsdoc({
