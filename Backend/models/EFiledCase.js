@@ -13,8 +13,7 @@ const eFiledCaseSchema = new mongoose.Schema({
     },
     aadharNumber: {
       type: String,
-      required: true,
-      unique: true
+      required: true
     },
     address: {
       type: String,
@@ -83,6 +82,14 @@ const eFiledCaseSchema = new mongoose.Schema({
   filingDate: {
     type: Date,
     default: Date.now
+  },
+  severity: {
+    type: String,
+    enum: ['high', 'medium', 'low']
+  },
+  hearingType: {
+    type: String,
+    enum: ['online', 'offline']
   },
   caseNumber: {
     type: String,

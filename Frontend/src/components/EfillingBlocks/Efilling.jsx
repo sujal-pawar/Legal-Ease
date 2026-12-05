@@ -133,7 +133,7 @@ const eFilingSteps = [
           dateOfAction: dateObj.toISOString()
         };
 
-        const response = await api.post('/api/cases', {
+        const response = await api.post('/api/efiled-cases', {
           litigant: formData.litigant,
           case: formattedData
         });

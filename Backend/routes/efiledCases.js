@@ -48,17 +48,8 @@ router.post('/', protect, validateEFiledCase, async (req, res) => {
       });
     }
 
-    // Check if aadhar number already exists
-    const existingCase = await EFiledCase.findOne({ 'litigant.aadharNumber': req.body.litigant.aadharNumber });
-    if (existingCase) {
-      console.log('Duplicate Aadhar number found:', req.body.litigant.aadharNumber);
-      return res.status(400).json({ 
-        message: 'A case with this Aadhar number already exists' 
-      });
-    }
-
     // Create new case with timeline entry
-    const eFiledCase = new EFiledCase({
+    const caseData = {
       litigant: req.body.litigant,
       case: req.body.case,
       timeline: [{
@@ -66,7 +57,14 @@ router.post('/', protect, validateEFiledCase, async (req, res) => {
         description: 'New e-filing case submitted',
         performedBy: req.user._id
       }]
-    });
+    };
+
+    // If the person filing is a lawyer, assign them to the case automatically
+    if (req.user.role === 'lawyer') {
+      caseData.assignedLawyer = req.user._id;
+    }
+
+    const eFiledCase = new EFiledCase(caseData);
 
     console.log('Created e-filed case:', eFiledCase);
 
@@ -136,10 +134,18 @@ router.get('/', protect, async (req, res) => {
     if (status) filter.status = status;
 
     // Role-based filtering
-    if (req.user.role === 'judge') {
-      filter.assignedJudge = req.user._id;
-    } else if (req.user.role === 'lawyer') {
-      filter.assignedLawyer = req.user._id;
+    if (req.user.role === 'lawyer') {
+      filter.$or = [
+        { assignedLawyer: req.user._id },
+        { 
+          timeline: { 
+            $elemMatch: { 
+              action: 'Case Filed', 
+              performedBy: req.user._id 
+            } 
+          } 
+        }
+      ];
     }
 
     // Text search
@@ -301,4 +307,48 @@ router.put('/:id/status', protect, authorize('admin', 'judge'), async (req, res)
   }
 });
 
-module.exports = router; 
+// @route   PUT /api/efiled-cases/:id/action
+// @desc    Judge action (Approve/Reject/Severity/HearingType)
+// @access  Private/Judge
+router.put('/:id/action', protect, async (req, res) => {
+  try {
+    if (req.user.role !== 'judge') {
+      return res.status(403).json({ message: 'Only judges can perform this action' });
+    }
+
+    const { status, severity, hearingType, description } = req.body;
+    const efiledCase = await EFiledCase.findById(req.params.id);
+
+    if (!efiledCase) {
+      return res.status(404).json({ message: 'Case not found' });
+    }
+
+    // Update fields
+    if (status) efiledCase.status = status;
+    if (severity) efiledCase.severity = severity;
+    if (hearingType) efiledCase.hearingType = hearingType;
+    efiledCase.assignedJudge = req.user._id;
+
+    // Add to timeline
+    efiledCase.timeline.push({
+      action: status === 'approved' ? 'Case Accepted' : 'Case Status Updated',
+      description: description || `Case categorized as ${severity} severity for ${hearingType} hearing.`,
+      performedBy: req.user._id
+    });
+
+    await efiledCase.save();
+    
+    // Return populated case
+    const updatedCase = await EFiledCase.findById(efiledCase._id)
+      .populate('assignedJudge', 'fullName email')
+      .populate('assignedLawyer', 'fullName email')
+      .populate('timeline.performedBy', 'fullName');
+
+    res.json(updatedCase);
+  } catch (error) {
+    console.error('Error in judge action:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+module.exports = router;

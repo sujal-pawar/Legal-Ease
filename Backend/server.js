@@ -1,7 +1,9 @@
+const dotenv = require('dotenv');
+dotenv.config();
+
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const dotenv = require('dotenv');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
 const caseRoutes = require('./routes/efiledCases');
@@ -11,13 +13,11 @@ const documentRoutes = require('./routes/documents');
 const swaggerUi = require('swagger-ui-express');
 const swaggerJsdoc = require('swagger-jsdoc');
 
-dotenv.config();
-
 const app = express();
 
 // Enhanced CORS configuration
 const corsOptions = {
-  origin: ['http://localhost:5173', 'http://localhost:8081', 'http://localhost:3000'],
+  origin: ['http://localhost:5173', 'http://localhost:8081'],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
@@ -42,34 +42,44 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-mongoose.connect(process.env.MONGODB_URI)
+mongoose.connect(process.env.MONGODB_URI, {
+  serverSelectionTimeoutMS: 5000, // Timeout after 5s instead of 30s
+})
   .then(() => console.log('Connected to MongoDB'))
-  .catch((err) => console.error('MongoDB connection error:', err));
+  .catch((err) => {
+    console.error('MongoDB connection error:', err.message);
+    if (err.message.includes('ETIMEDOUT') || err.message.includes('buffering timed out')) {
+      console.error('\n' + '='.repeat(50));
+      console.error('TROUBLESHOOTING TIP:');
+      console.error('If you are using MongoDB Atlas, ensure your CURRENT IP is whitelisted under "Network Access" in the Atlas dashboard.');
+      console.error('If you are using local MongoDB, ensure the service is running (mongod).');
+      console.error('='.repeat(50) + '\n');
+    }
+  });
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
-app.use('/api/cases', caseRoutes);
+app.use('/api/efiled-cases', caseRoutes);
 app.use('/api/meeting', meetingRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/documents', documentRoutes);
-app.use('/uploads', express.static(require('path').join(__dirname, 'uploads')));
+const uploadsDir = require('path').join(__dirname, 'uploads');
+require('fs').mkdirSync(uploadsDir, { recursive: true }); // multer crashes if this folder is missing
+app.use('/uploads', express.static(uploadsDir));
 
-// Swagger setup
-const swaggerOptions = {
+// Swagger API docs at /api-docs
+const swaggerSpec = swaggerJsdoc({
   definition: {
     openapi: '3.0.0',
     info: {
-      title: 'JusticeFlow API',
+      title: 'Legal-Ease API',
       version: '1.0.0',
-      description: 'API documentation for JusticeFlow Case Management System',
+      description: 'API documentation for the Legal-Ease case management system',
     },
-    servers: [
-      { url: 'http://localhost:5000' }
-    ],
+    servers: [{ url: `http://localhost:${process.env.PORT || 5000}` }],
   },
-  apis: ['./routes/*.js'], // Path to the API docs in JSDoc format
-};
-const swaggerSpec = swaggerJsdoc(swaggerOptions);
+  apis: ['./routes/*.js'],
+});
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 app.use((err, req, res, next) => {

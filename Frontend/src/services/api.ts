@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_URL = 'http://localhost:5000/api';
 
 export const api = axios.create({
   baseURL: API_URL,
@@ -85,6 +85,16 @@ export const auth = {
       throw error;
     }
   },
+
+  getLawyers: async () => {
+    try {
+      const response = await api.get('/auth/lawyers');
+      return response.data;
+    } catch (error: any) {
+      console.error('API getLawyers error:', error.response || error);
+      throw error;
+    }
+  },
 };
 
 // Analytics API functions
@@ -137,7 +147,7 @@ export const analytics = {
 export const cases = {
   getCases: async () => {
     try {
-      const response = await api.get('/cases');
+      const response = await api.get('/efiled-cases');
       return response.data;
     } catch (error: any) {
       console.error('API getCases error:', error.response || error);
@@ -145,9 +155,19 @@ export const cases = {
     }
   },
 
+  getCaseById: async (id: string) => {
+    try {
+      const response = await api.get(`/efiled-cases/${id}`);
+      return response.data;
+    } catch (error: any) {
+      console.error('API getCaseById error:', error.response || error);
+      throw error;
+    }
+  },
+
   createCase: async (caseData: any) => {
     try {
-      const response = await api.post('/cases', caseData);
+      const response = await api.post('/efiled-cases', caseData);
       return response.data;
     } catch (error: any) {
       console.error('API createCase error:', error.response || error);
@@ -157,10 +177,30 @@ export const cases = {
 
   updateCase: async (id: string, caseData: any) => {
     try {
-      const response = await api.put(`/cases/${id}`, caseData);
+      const response = await api.put(`/efiled-cases/${id}`, caseData);
       return response.data;
     } catch (error: any) {
       console.error('API updateCase error:', error.response || error);
+      throw error;
+    }
+  },
+
+  addDocument: async (id: string, docData: { title: string; fileUrl: string }) => {
+    try {
+      const response = await api.post(`/efiled-cases/${id}/documents`, docData);
+      return response.data;
+    } catch (error: any) {
+      console.error('API addDocument error:', error.response || error);
+      throw error;
+    }
+  },
+
+  performAction: async (id: string, actionData: any) => {
+    try {
+      const response = await api.put(`/efiled-cases/${id}/action`, actionData);
+      return response.data;
+    } catch (error: any) {
+      console.error('API performAction error:', error.response || error);
       throw error;
     }
   },
@@ -194,6 +234,16 @@ export const meetings = {
       return response.data;
     } catch (error: any) {
       console.error('API joinMeeting error:', error.response || error);
+      throw error;
+    }
+  },
+
+  sendInvites: async (inviteData: any) => {
+    try {
+      const response = await api.post('/meeting/invite', inviteData);
+      return response.data;
+    } catch (error: any) {
+      console.error('API sendInvites error:', error.response || error);
       throw error;
     }
   },
