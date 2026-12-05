@@ -17,7 +17,7 @@ import {
   Link,
 } from "lucide-react";
 import { Button } from "../ui/button";
-import { analytics, cases, meetings } from "@/services/api";
+import { analytics, cases } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 
 interface DashboardData {

@@ -23,9 +23,21 @@ import {
   TableRow 
 } from "@/components/ui/table";
 import { cases } from "@/services/api";
+import { canJoinNow, meetingService, type Hearing } from "@/services/meeting";
+import { ScheduleHearingDialog } from "./ScheduleHearingDialog";
 
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
+
+const documentTypeLabel = (mimeType?: string) => {
+  switch (mimeType) {
+    case 'application/pdf': return 'PDF';
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': return 'Word';
+    case 'image/jpeg': return 'JPG';
+    case 'image/png': return 'PNG';
+    default: return 'Document';
+  }
+};
 
 export function CaseDetails() {
   const { id } = useParams<{ id: string }>();
@@ -35,6 +47,7 @@ export function CaseDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [hearings, setHearings] = useState<Hearing[]>([]);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -54,16 +67,19 @@ export function CaseDetails() {
           type: data.case?.caseType || "Unknown",
           description: data.case?.causeOfAction || "No description available.",
           judge: data.assignedJudge?.fullName || "Unassigned",
+          assignedJudgeId: data.assignedJudge?._id ?? data.assignedJudge ?? null,
           plaintiffs: [data.litigant?.name].filter(Boolean),
           defendants: [data.case?.causeAgainstWhom].filter(Boolean),
           attorneys: [data.assignedLawyer?.fullName].filter(Boolean),
-          hearings: [], // Meetings could be mapped here if available
+          rawStatus: data.status,
+          hearingType: data.hearingType,
           documents: (data.documents || []).map((doc: any) => ({
             id: doc._id,
             title: doc.title,
             date: doc.uploadedAt,
             author: doc.uploadedBy?.fullName || "Unknown",
-            type: "Document"
+            type: documentTypeLabel(doc.mimeType),
+            hasFile: Boolean(doc.publicId)
           })),
           timeline: (data.timeline || []).map((item: any, index: number) => ({
             id: item._id || `t${index}`,
@@ -74,57 +90,83 @@ export function CaseDetails() {
         
         setCaseData(mappedCase);
         setError(null);
-      } catch (err) {
+      } catch (err: any) {
         console.error("Failed to fetch case details:", err);
-        setError("Failed to load case details.");
+        setError(
+          err?.response?.status === 403
+            ? "You don't have access to this case."
+            : err?.response?.status === 404
+              ? "This case doesn't exist."
+              : "Failed to load case details."
+        );
       } finally {
         setLoading(false);
       }
     };
 
     fetchCaseDetails();
+    // Hearings for this case (any status). Errors are ignored: the case page still works without them.
+    if (id) {
+      meetingService.list({ caseId: id, includePast: true })
+        .then((list) => setHearings([...list].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())))
+        .catch(() => setHearings([]));
+    }
   }, [id]);
+
+  const MAX_UPLOAD_MB = 10;
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = ''; // allow picking the same file again later
     if (!file || !id) return;
 
+    if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      toast.error(`Files must be smaller than ${MAX_UPLOAD_MB} MB`);
+      return;
+    }
+
+    const toastId = toast.loading(`Uploading ${file.name}… 0%`);
     try {
       setIsUploading(true);
-      
-      // Simulated upload progress toast
-      toast.info(`Uploading ${file.name}...`);
-      
-      // In a real production app, you would use FormData to upload the file to S3/Cloudinary
-      // For this hackathon demo, we'll store the filename as the title and a mock URL
-      const fileUrl = `https://legal-ease-storage.s3.amazonaws.com/uploads/${id}/${encodeURIComponent(file.name)}`;
-      
-      await cases.addDocument(id, { 
-        title: file.name, 
-        fileUrl 
+      const updatedData = await cases.addDocument(id, file, {
+        onProgress: (percent) => toast.loading(`Uploading ${file.name}… ${percent}%`, { id: toastId }),
       });
-
-      toast.success("Document uploaded successfully");
-      
-      // Refresh case details to show the new document
-      const updatedData = await cases.getCaseById(id);
-      // Map again (could refactor this to a function)
-      setCaseData({
-        ...caseData,
+      toast.success("Document uploaded", { id: toastId });
+      setCaseData((prev: any) => ({
+        ...prev,
         documents: (updatedData.documents || []).map((doc: any) => ({
           id: doc._id,
           title: doc.title,
           date: doc.uploadedAt,
           author: doc.uploadedBy?.fullName || "Unknown",
-          type: "Document"
+          type: documentTypeLabel(doc.mimeType),
+          hasFile: Boolean(doc.publicId)
+        })),
+        timeline: (updatedData.timeline || []).map((item: any, index: number) => ({
+          id: item._id || `t${index}`,
+          event: item.action,
+          date: item.date
         }))
-      });
-    } catch (err) {
+      }));
+    } catch (err: any) {
       console.error("Upload failed:", err);
-      toast.error("Failed to upload document");
+      toast.error(err?.response?.data?.message || "Failed to upload document", { id: toastId });
     } finally {
       setIsUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = ""; // Reset input
+    }
+  };
+
+  const handleViewDocument = async (docId: string) => {
+    if (!id) return;
+    // Open the tab first (browsers block pop-ups opened after an await), then point it at the signed link
+    const tab = window.open('', '_blank');
+    try {
+      const url = await cases.getDocumentUrl(id, docId);
+      if (tab) tab.location.href = url;
+      else window.location.href = url;
+    } catch (err: any) {
+      tab?.close();
+      toast.error(err?.response?.data?.message || "Could not open the document");
     }
   };
 
@@ -174,6 +216,11 @@ export function CaseDetails() {
     );
   }
 
+  // Login returns `id`, /auth/me returns `_id`; accept either
+  const currentUserId = user?.id ?? (user as { _id?: string } | null)?._id;
+  const isAssignedJudge =
+    user?.role === 'judge' && !!caseData.assignedJudgeId && String(caseData.assignedJudgeId) === String(currentUserId);
+
   const getStatusColor = (status: string) => {
     switch (status.toLowerCase()) {
       case "active":
@@ -195,7 +242,7 @@ export function CaseDetails() {
   return (
     <div className="space-y-6">
       {/* Judge Action Panel - Only visible to Judge for pending cases */}
-      {user?.role === 'judge' && caseData.status.toLowerCase() === 'pending' && (
+      {isAssignedJudge && caseData.status.toLowerCase() === 'pending' && (
         <Card className="border-primary/50 bg-primary/5 mb-6">
           <CardHeader>
             <CardTitle className="text-lg">Judge Decision Required</CardTitle>
@@ -277,14 +324,14 @@ export function CaseDetails() {
           </Badge>
         </div>
         <div className="flex items-center space-x-2">
-          {user?.role === 'lawyer' && (
+          {(user?.role === 'lawyer' || user?.role === 'litigant') && (
             <>
               <input
                 type="file"
                 ref={fileInputRef}
                 className="hidden"
                 onChange={handleFileChange}
-                accept=".pdf,.doc,.docx,.jpg,.png"
+                accept=".pdf,.docx,.jpg,.jpeg,.png"
               />
               <Button 
                 variant="outline" 
@@ -296,10 +343,16 @@ export function CaseDetails() {
               </Button>
             </>
           )}
-          {user?.role === 'judge' && (
-            <Button onClick={() => navigate('/meeting')} className="flex items-center gap-2">
-              <Video className="h-4 w-4" /> Schedule a Court Hearing
-            </Button>
+          {isAssignedJudge && ['approved', 'processing'].includes(caseData.rawStatus) && (
+            caseData.hearingType === 'online' ? (
+              <ScheduleHearingDialog
+                caseId={caseData.id}
+                caseNumber={caseData.caseNumber}
+                onScheduled={(h) => setHearings((list) => [...list, h].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()))}
+              />
+            ) : (
+              <span className="text-sm text-muted-foreground">Offline hearing: schedule it in court</span>
+            )
           )}
         </div>
       </div>
@@ -351,43 +404,52 @@ export function CaseDetails() {
         </TabsList>
         
         <TabsContent value="hearings" className="space-y-4 mt-6">
-          {caseData.hearings.length === 0 ? (
+          {hearings.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">No hearings scheduled yet.</div>
           ) : (
-            caseData.hearings.map((hearing: any) => (
-              <Card key={hearing.id} className="hover-card">
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg">{hearing.title}</CardTitle>
-                    <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
-                      Upcoming
-                    </Badge>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="flex items-center space-x-2">
-                      <Calendar className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm">{new Date(hearing.date).toLocaleDateString()}</span>
+            hearings.map((hearing) => {
+              const when = new Date(hearing.scheduledAt);
+              const joinable = canJoinNow(hearing);
+              const isPast = when.getTime() + hearing.durationMinutes * 60 * 1000 < Date.now();
+              return (
+                <Card key={hearing._id} className="hover-card">
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-lg">{hearing.title}</CardTitle>
+                      <Badge variant="outline" className="capitalize bg-primary/10 text-primary border-primary/20">
+                        {isPast && hearing.status !== 'cancelled' ? 'Held' : hearing.status}
+                      </Badge>
                     </div>
-                    <div className="flex items-center space-x-2">
-                      <Clock className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm">{hearing.time}</span>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="flex items-center space-x-2">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        <span className="text-sm">{when.toLocaleDateString()}</span>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Clock className="h-4 w-4 text-muted-foreground" />
+                        <span className="text-sm">{when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {hearing.durationMinutes} min</span>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Video className="h-4 w-4 text-muted-foreground" />
+                        <span className="text-sm">Online</span>
+                      </div>
                     </div>
-                    <div className="flex items-center space-x-2">
-                      <Video className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm">{hearing.location}</span>
-                    </div>
-                  </div>
-                  <div className="mt-4 flex justify-end">
-                    <Button size="sm">Join Hearing</Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))
+                    {!isPast && (
+                      <div className="mt-4 flex justify-end">
+                        <Button size="sm" variant={joinable ? 'default' : 'outline'} onClick={() => navigate(`/meeting/${hearing._id}`)}>
+                          {joinable ? 'Join hearing' : 'Details'}
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })
           )}
         </TabsContent>
-        
+
         <TabsContent value="documents" className="mt-6">
           <div className="rounded-lg border overflow-hidden">
             <Table>
@@ -415,7 +477,11 @@ export function CaseDetails() {
                       <TableCell>{new Date(doc.date).toLocaleDateString()}</TableCell>
                       <TableCell>{doc.author}</TableCell>
                       <TableCell className="text-right">
-                        <Button variant="ghost" size="sm">View</Button>
+                        {doc.hasFile ? (
+                          <Button variant="ghost" size="sm" onClick={() => handleViewDocument(doc.id)}>View</Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground" title="Added before uploads were enabled. Upload it again.">No file</span>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))
