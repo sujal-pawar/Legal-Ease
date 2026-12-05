@@ -10,47 +10,56 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+// Values typed by users (titles, names) must not be able to inject HTML into the email
+const escapeHtml = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const ROLE_LABELS = { judge: 'Judge', lawyer: 'Lawyer', litigant: 'Litigant', admin: 'Administrator' };
+
 const emailService = {
+  /**
+   * Email every participant a link to the hearing.
+   * `meeting.participants` must be populated with { email, fullName, role }.
+   * Resolves to { sent, failed }; it never throws, so a mail problem can't undo the scheduling.
+   */
   sendMeetingInvitations: async (meeting) => {
-    const emailPromises = [];
-    const allParticipants = [
-      { email: meeting.participants.judge, role: 'Judge' },
-      ...meeting.participants.lawyers.map(email => ({ email, role: 'Lawyer' })),
-      ...meeting.participants.litigants.map(email => ({ email, role: 'Litigant' }))
-    ];
-
-    for (const participant of allParticipants) {
-      const emailOptions = {
-        from: `"${process.env.EMAIL_FROM_NAME}" <${process.env.EMAIL_FROM}>`,
-        to: participant.email,
-        subject: `Court Meeting Invitation: ${meeting.title}`,
-        html: `
-          <h2>Virtual Court Meeting Invitation</h2>
-          <p>You have been invited to attend a virtual court meeting as a ${participant.role}.</p>
-          <h3>Meeting Details:</h3>
-          <ul>
-            <li><strong>Case:</strong> ${meeting.caseNumber}</li>
-            <li><strong>Date:</strong> ${new Date(meeting.scheduledAt).toLocaleDateString()}</li>
-            <li><strong>Time:</strong> ${meeting.startTime}</li>
-            <li><strong>Duration:</strong> ${meeting.duration}</li>
-          </ul>
-          <p>
-            <a href="${process.env.FRONTEND_URL}/meeting/${meeting.meetingLink}">Join Meeting</a>
-          </p>
-          <p><small>Please join the meeting 5 minutes before the scheduled time.</small></p>
-        `
-      };
-      emailPromises.push(transporter.sendMail(emailOptions));
+    if (!process.env.EMAIL_HOST) {
+      console.warn('Email is not configured (EMAIL_HOST missing); skipping hearing invitations');
+      return { sent: 0, failed: meeting.participants.length };
     }
 
-    try {
-      await Promise.all(emailPromises);
-      console.log('Meeting invitations sent successfully');
-    } catch (error) {
-      console.error('Error sending meeting invitations:', error);
-      throw new Error('Failed to send meeting invitations');
-    }
+    const joinUrl = `${process.env.FRONTEND_URL}/meeting/${meeting._id}`;
+    const when = new Date(meeting.scheduledAt);
+    const results = await Promise.allSettled(
+      meeting.participants
+        .filter((p) => p && p.email)
+        .map((p) =>
+          transporter.sendMail({
+            from: `"${process.env.EMAIL_FROM_NAME || 'Legal-Ease'}" <${process.env.EMAIL_FROM}>`,
+            to: p.email,
+            subject: `Hearing scheduled: ${meeting.title}`,
+            html: `
+              <h2>Online hearing</h2>
+              <p>Dear ${escapeHtml(p.fullName)}, you are invited to attend an online hearing as the ${ROLE_LABELS[p.role] || 'participant'}.</p>
+              <ul>
+                <li><strong>Case:</strong> ${escapeHtml(meeting.caseNumber)}</li>
+                <li><strong>Hearing:</strong> ${escapeHtml(meeting.title)}</li>
+                <li><strong>Date:</strong> ${escapeHtml(when.toDateString())}</li>
+                <li><strong>Time:</strong> ${escapeHtml(meeting.startTime || when.toTimeString().slice(0, 5))}</li>
+                <li><strong>Duration:</strong> ${escapeHtml(meeting.durationMinutes)} minutes</li>
+              </ul>
+              <p><a href="${escapeHtml(joinUrl)}">Open the hearing</a> (log in to Legal-Ease to join).</p>
+              <p><small>Please join 5 minutes before the scheduled time.</small></p>
+            `
+          })
+        )
+    );
+
+    const failed = results.filter((r) => r.status === 'rejected');
+    failed.forEach((r) => console.error('Hearing invitation failed:', r.reason?.message));
+    return { sent: results.length - failed.length, failed: failed.length };
   }
 };
 
 module.exports = emailService;
+module.exports.escapeHtml = escapeHtml;

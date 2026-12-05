@@ -32,6 +32,7 @@ export function AuthForm() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [profile, setProfile] = useState<ProfileFields>({});
+  const [tab, setTab] = useState<'login' | 'signup'>('login');
   const navigate = useNavigate();
   const { login } = useAuth();
 
@@ -140,7 +141,7 @@ export function AuthForm() {
     setIsLoading(true);
     
     try {
-      const { token, user } = await auth.register({
+      const result = await auth.register({
         email,
         password,
         fullName,
@@ -160,12 +161,23 @@ export function AuthForm() {
         }
       });
       
-      localStorage.setItem('token', token);
-      login(user);
+      // Judges and lawyers must be approved by an admin first, so there's no token yet
+      if (result.pendingApproval) {
+        toast.success("Account created", {
+          description: "An administrator will review your details. You can log in once it's approved.",
+          duration: 8000,
+        });
+        setPassword('');
+        setTab('login');
+        return;
+      }
+
+      localStorage.setItem('token', result.token);
+      login(result.user);
       toast.success("Account created successfully");
       navigate("/dashboard");
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Registration failed");
+      toast.error(error.response?.data?.message || error.message || "Registration failed");
     } finally {
       setIsLoading(false);
     }
@@ -173,7 +185,7 @@ export function AuthForm() {
 
   return (
     <div className="w-full max-w-md mx-auto">
-      <Tabs defaultValue="login" className="w-full">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as 'login' | 'signup')} className="w-full">
         <TabsList className="grid w-full grid-cols-2 mb-8">
           <TabsTrigger value="login">Login</TabsTrigger>
           <TabsTrigger value="signup">Signup</TabsTrigger>
@@ -266,9 +278,13 @@ export function AuthForm() {
                   <SelectItem value="judge">Judge</SelectItem>
                   <SelectItem value="lawyer">Lawyer</SelectItem>
                   <SelectItem value="litigant">Litigant</SelectItem>
-                  <SelectItem value="admin">Administrator</SelectItem>
                 </SelectContent>
               </Select>
+              {(role === 'judge' || role === 'lawyer') && (
+                <p className="text-sm text-muted-foreground">
+                  {role === 'judge' ? 'Judge' : 'Lawyer'} accounts are checked by an administrator before you can log in.
+                </p>
+              )}
             </div>
 
             {/* Common profile fields */}

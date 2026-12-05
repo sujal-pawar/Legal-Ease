@@ -15,11 +15,12 @@ import Auth from "./pages/Auth";
 import { ChatPage } from "./pages/ChatPage";
 import Efilling from "./components/EfillingBlocks/Efilling";
 import { FloatingChatButton } from "@/components/FloatingChatButton";
-import MeetingBuilder from "./components/meeting/MeetingBuilder";
-import {LawyerDashboard} from "@/components/dashboard/LawyerDashboard";
-import { JudgeDashboard } from "./components/dashboard/JudgeDashboard";
-import { LitigantDashboard } from "./components/dashboard/LitigantDashboard";
-import { AdminDashboard } from "./components/dashboard/AdminDashboard";
+import Hearings from "./pages/Hearings";
+import HearingRoom from "./pages/HearingRoom";
+import {LawyerDashboard} from "@/components/Dashboard/LawyerDashboard";
+import { JudgeDashboard } from "./components/Dashboard/JudgeDashboard";
+import { LitigantDashboard } from "./components/Dashboard/LitigantDashboard";
+import { AdminDashboard } from "./components/Dashboard/AdminDashboard";
 import { Navbar } from "./components/layout/Navbar";
 import { Footer } from "./components/layout/Footer";
 
@@ -33,7 +34,7 @@ const App = () => (
           <TooltipProvider>
             <Toaster />
             <Sonner />
-            <BrowserRouter>
+            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/dashboard" element={<Dashboard />} />
@@ -43,7 +44,8 @@ const App = () => (
                 <Route path="/filecase" element={<Efilling />} />
                 <Route path="/chat" element={<ChatPage />} />
                 <Route path="/legal-ai" element={<ChatPage />} />
-                <Route path="/meeting" element={<MeetingBuilder />} />
+                <Route path="/meeting" element={<Hearings />} />
+              <Route path="/meeting/:id" element={<HearingRoom />} />
                 <Route path="/dashboard/lawyerDashboard" element={<LawyerDashboard />} />
                 <Route path="/dashboard/judgeDashboard" element={<JudgeDashboard />} />
                 <Route path="/dashboard/litigantDashboard" element={<LitigantDashboard />} />

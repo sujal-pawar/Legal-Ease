@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Calendar, FileText, MessageSquare, DollarSign, Clock } from "lucide-react";
-import { analytics, cases, meetings } from "@/services/api";
+import { analytics, cases } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 
 interface DashboardData {
