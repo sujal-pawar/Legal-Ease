@@ -61,5 +61,50 @@ const emailService = {
   }
 };
 
+/**
+ * Send one simple notification email. Never throws: returns true if sent.
+ * `lines` are plain strings (escaped here); `link` is { url, text } for a button-style link.
+ */
+const sendNotification = async ({ to, subject, heading, lines = [], link }) => {
+  if (!process.env.EMAIL_HOST || !to) return false;
+  try {
+    await transporter.sendMail({
+      from: `"${process.env.EMAIL_FROM_NAME || 'Legal-Ease'}" <${process.env.EMAIL_FROM}>`,
+      to,
+      subject,
+      html: `
+        <h2>${escapeHtml(heading || subject)}</h2>
+        ${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('')}
+        ${link ? `<p><a href="${escapeHtml(link.url)}">${escapeHtml(link.text)}</a></p>` : ''}
+        <p><small>Legal-Ease</small></p>
+      `
+    });
+    return true;
+  } catch (error) {
+    console.error('Notification email failed:', error.message);
+    return false;
+  }
+};
+
+/** Tell everyone on a case (populated users with email) about a change. Resolves to the number sent. */
+const sendCaseUpdate = async ({ recipients, efiledCase, subject, lines }) => {
+  const url = `${process.env.FRONTEND_URL}/cases/${efiledCase._id}`;
+  const results = await Promise.all(
+    recipients
+      .filter((r) => r && r.email)
+      .map((r) => sendNotification({
+        to: r.email,
+        subject: `${efiledCase.caseNumber || 'Your case'}: ${subject}`,
+        heading: subject,
+        lines: [`Dear ${r.fullName},`, ...lines],
+        link: { url, text: 'Open the case' }
+      }))
+  );
+  return results.filter(Boolean).length;
+};
+
+emailService.sendNotification = sendNotification;
+emailService.sendCaseUpdate = sendCaseUpdate;
+
 module.exports = emailService;
 module.exports.escapeHtml = escapeHtml;

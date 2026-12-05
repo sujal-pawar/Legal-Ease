@@ -5,6 +5,7 @@ require('dotenv').config();
 // Import models
 const User = require('../models/User');
 const EFiledCase = require('../models/EFiledCase');
+const { categoryFromLabel } = require('../constants/caseCategories');
 const Meeting = require('../models/Meeting');
 
 // Demo data
@@ -42,7 +43,10 @@ const demoUsers = [
       phoneNumber: '+1-555-0201',
       address: '789 Law Street, Legal City, LC 12347',
       barNumber: 'BAR12345',
-      specialization: ['civil litigation', 'corporate law'],
+      // Category keys from constants/caseCategories.js, so "Find a lawyer" can match them
+      specialization: ['civil', 'consumer'],
+      practiceLocations: [{ state: 'Maharashtra', district: 'Pune' }],
+      bio: 'Civil and consumer disputes, property and contract matters.',
       yearsOfExperience: 8,
       cases: { active: 15, completed: 42 },
       ratings: { average: 4.7, total: 28 }
@@ -57,7 +61,9 @@ const demoUsers = [
       phoneNumber: '+1-555-0202',
       address: '321 Legal Plaza, Legal City, LC 12348',
       barNumber: 'BAR67890',
-      specialization: ['criminal defense', 'family law'],
+      specialization: ['criminal', 'family'],
+      practiceLocations: [{ state: 'Maharashtra', district: '' }, { state: 'Delhi', district: 'New Delhi' }],
+      bio: 'Criminal defence and family law. Practises across Maharashtra and in New Delhi.',
       yearsOfExperience: 12,
       cases: { active: 8, completed: 67 },
       ratings: { average: 4.9, total: 45 }
@@ -309,6 +315,7 @@ async function seedDatabase() {
       const lawyer = lawyers[i % lawyers.length];
       const efiledCase = new EFiledCase({
         ...caseData,
+        category: categoryFromLabel(caseData.case.caseType),
         filedBy: lawyer._id,
         assignedLawyer: lawyer._id,
         litigantUser: litigants[i % litigants.length]._id,

@@ -59,4 +59,35 @@ const canEditCaseDetails = (user, efiledCase) => {
 const isAssignedJudge = (user, efiledCase) =>
   Boolean(user && efiledCase && user.role === 'judge' && sameId(efiledCase.assignedJudge, user));
 
-module.exports = { sameId, caseFilterFor, canViewCase, canEditCaseDetails, isAssignedJudge };
+// Chat is only between the case's lawyer and its litigant, and only once both are linked
+// (a lawyer accepted the litigant's request, or the litigant was linked to the case).
+const canChatOnCase = (user, efiledCase) => {
+  if (!user || !efiledCase || !efiledCase.assignedLawyer || !efiledCase.litigantUser) return false;
+  if (user.role === 'lawyer') return sameId(efiledCase.assignedLawyer, user);
+  if (user.role === 'litigant') return sameId(efiledCase.litigantUser, user);
+  return false;
+};
+
+// Fields only the assigned judge may see. Admins don't see them either.
+const JUDGE_ONLY_FIELDS = ['judgeNotes', 'tags'];
+
+/** Plain object of a case with judge-only fields removed for everyone but the assigned judge. */
+const caseForUser = (user, efiledCase) => {
+  if (!efiledCase) return efiledCase;
+  const plain = typeof efiledCase.toObject === 'function' ? efiledCase.toObject() : { ...efiledCase };
+  if (!isAssignedJudge(user, efiledCase)) {
+    for (const field of JUDGE_ONLY_FIELDS) delete plain[field];
+  }
+  return plain;
+};
+
+module.exports = {
+  sameId,
+  caseFilterFor,
+  canViewCase,
+  canEditCaseDetails,
+  isAssignedJudge,
+  canChatOnCase,
+  caseForUser,
+  JUDGE_ONLY_FIELDS
+};

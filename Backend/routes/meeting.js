@@ -5,8 +5,8 @@ const { RtcTokenBuilder, RtcRole } = require('agora-access-token');
 const { protect, authorize } = require('../middleware/auth');
 const Meeting = require('../models/Meeting');
 const EFiledCase = require('../models/EFiledCase');
-const emailService = require('../services/email');
 const { canViewCase, isAssignedJudge } = require('../utils/caseAccess');
+const { checkHearingTime, createOnlineHearing, populateMeeting } = require('../services/hearings');
 
 const router = express.Router();
 
@@ -15,29 +15,18 @@ const TOKEN_LIFETIME_SECONDS = 2 * 60 * 60;
 const EARLY_JOIN_MINUTES = 15;
 const LATE_JOIN_MINUTES = 120;
 
-const populateMeeting = (query) => query
-  .populate('participants', 'fullName email role')
-  .populate('case', 'caseNumber status');
-
 // @route   POST /api/meeting/schedule
 // @desc    Schedule an online hearing for a case. Body: { caseId, scheduledAt (ISO date-time), durationMinutes?, title? }
 // @access  Private (the case's assigned judge)
 router.post('/schedule', protect, authorize('judge'), async (req, res) => {
   try {
     const { caseId, scheduledAt, durationMinutes = 60, title, startTime } = req.body;
-    if (!caseId || !scheduledAt) {
-      return res.status(400).json({ message: 'caseId and scheduledAt are required' });
+    if (!caseId) {
+      return res.status(400).json({ message: 'caseId is required' });
     }
-    const when = new Date(scheduledAt);
-    if (Number.isNaN(when.getTime())) {
-      return res.status(400).json({ message: 'scheduledAt must be a valid date and time' });
-    }
-    if (when.getTime() < Date.now() - 60 * 1000) {
-      return res.status(400).json({ message: 'The hearing must be in the future' });
-    }
-    const duration = Number(durationMinutes);
-    if (!Number.isInteger(duration) || duration < 15 || duration > 480) {
-      return res.status(400).json({ message: 'Duration must be between 15 and 480 minutes' });
+    const timeError = checkHearingTime(scheduledAt, durationMinutes);
+    if (timeError) {
+      return res.status(400).json({ message: timeError });
     }
 
     const efiledCase = await EFiledCase.findById(caseId);
@@ -54,24 +43,14 @@ router.post('/schedule', protect, authorize('judge'), async (req, res) => {
       return res.status(400).json({ message: 'This case is set for an offline hearing. Change it to online first.' });
     }
 
-    // Everyone linked to the case, without duplicates
-    const participantIds = [...new Set(
-      [efiledCase.assignedJudge, efiledCase.assignedLawyer, efiledCase.litigantUser]
-        .filter(Boolean)
-        .map(String)
-    )];
+    const result = await createOnlineHearing({
+      efiledCase, judge: req.user, scheduledAt, durationMinutes, title, startTime
+    });
 
-    const meeting = await new Meeting({
-      title: (title || `Hearing: ${efiledCase.caseNumber}`).trim().slice(0, 200),
-      case: efiledCase._id,
-      caseNumber: efiledCase.caseNumber,
-      scheduledAt: when,
-      startTime: typeof startTime === 'string' ? startTime.slice(0, 10) : undefined,
-      durationMinutes: duration,
-      participants: participantIds,
-      createdBy: req.user._id
-    }).save();
-
+    // The scheduled hearing becomes the case's next hearing
+    const when = new Date(scheduledAt);
+    efiledCase.nextHearing = { date: when, hearingType: 'online', meeting: result.meeting._id };
+    if (efiledCase.status === 'approved') efiledCase.status = 'processing';
     efiledCase.timeline.push({
       action: 'Hearing Scheduled',
       description: `Online hearing on ${when.toDateString()}`,
@@ -79,18 +58,7 @@ router.post('/schedule', protect, authorize('judge'), async (req, res) => {
     });
     await efiledCase.save();
 
-    const populated = await populateMeeting(Meeting.findById(meeting._id));
-    const emails = await emailService.sendMeetingInvitations(populated);
-
-    res.status(201).json({
-      meeting: populated,
-      invitations: emails,
-      // Tell the judge if someone on the case has no account to invite
-      missingParticipants: [
-        !efiledCase.assignedLawyer && 'lawyer',
-        !efiledCase.litigantUser && 'litigant'
-      ].filter(Boolean)
-    });
+    res.status(201).json(result);
   } catch (error) {
     console.error('Meeting scheduling error:', error);
     res.status(500).json({ message: 'Error scheduling the hearing' });
