@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { CATEGORY_KEYS } = require('../constants/caseCategories');
+const { nextCaseNumber } = require('../utils/caseNumber');
 
 // Draft cases are created when a lawyer accepts a litigant's request (see routes/caseRequests.js).
 // The lawyer fills in the filing details later, so those fields are only required once filed.
@@ -164,11 +165,15 @@ eFiledCaseSchema.index({
 eFiledCaseSchema.pre('save', async function(next) {
   this.priority = SEVERITY_PRIORITY[this.severity] || 0;
 
-  // Drafts get a case number only when they are actually filed
+  // Drafts get a case number only when they are actually filed.
+  // Numbers come from an atomic per-year counter (utils/caseNumber.js), so two filings
+  // at the same moment can't get the same number.
   if (!this.caseNumber && this.status !== 'draft') {
-    const year = new Date().getFullYear();
-    const count = await this.constructor.countDocuments({ caseNumber: { $exists: true } });
-    this.caseNumber = `EF-${year}-${(count + 1).toString().padStart(6, '0')}`;
+    try {
+      this.caseNumber = await nextCaseNumber(this.constructor);
+    } catch (error) {
+      return next(error);
+    }
   }
   next();
 });
