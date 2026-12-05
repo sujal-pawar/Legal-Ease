@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -23,8 +23,10 @@ import {
   TableRow 
 } from "@/components/ui/table";
 import { cases } from "@/services/api";
-import { canJoinNow, meetingService, type Hearing } from "@/services/meeting";
-import { ScheduleHearingDialog } from "./ScheduleHearingDialog";
+import { JudgeCasePanel } from "./JudgeCasePanel";
+import { CaseChat } from "./CaseChat";
+import { caseStatusInfo, SEVERITY_LABELS } from "@/lib/caseStatus";
+import { useCategories } from "@/services/meta";
 
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
@@ -39,6 +41,40 @@ const documentTypeLabel = (mimeType?: string) => {
   }
 };
 
+/** Shape the API's case into what this page displays */
+const mapCase = (data: any) => ({
+  id: data._id,
+  title: data.case?.subject || data.litigant?.name || "Unknown Case",
+  caseNumber: data.caseNumber || (data.status === 'draft' ? "Draft" : "Pending"),
+  status: data.status ? data.status.charAt(0).toUpperCase() + data.status.slice(1) : "Pending",
+  date: data.filingDate || data.createdAt || new Date().toISOString(),
+  type: data.case?.caseType || "Unknown",
+  description: data.case?.causeOfAction || "No description available.",
+  judge: data.assignedJudge?.fullName || "Unassigned",
+  assignedJudgeId: data.assignedJudge?._id ?? data.assignedJudge ?? null,
+  plaintiffs: [data.litigant?.name].filter(Boolean),
+  defendants: [data.case?.causeAgainstWhom].filter(Boolean),
+  attorneys: [data.assignedLawyer?.fullName].filter(Boolean),
+  rawStatus: data.status,
+  hearingType: data.hearingType,
+  documents: (data.documents || []).map((doc: any) => ({
+    id: doc._id,
+    title: doc.title,
+    date: doc.uploadedAt,
+    author: doc.uploadedBy?.fullName || "Unknown",
+    type: documentTypeLabel(doc.mimeType),
+    hasFile: Boolean(doc.publicId)
+  })),
+  timeline: (data.timeline || []).map((item: any, index: number) => ({
+    id: item._id || `t${index}`,
+    event: item.action,
+    description: item.description,
+    date: item.date
+  }))
+});
+
+const idOf = (ref: any) => (ref && typeof ref === 'object' ? ref._id : ref) ?? null;
+
 export function CaseDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -47,7 +83,15 @@ export function CaseDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [hearings, setHearings] = useState<Hearing[]>([]);
+  // The case exactly as the API returned it (judge panel, hearings, judgment and chat read from it)
+  const [raw, setRaw] = useState<any>(null);
+  const location = useLocation();
+  const { labelFor } = useCategories();
+
+  const applyUpdate = (data: any) => {
+    setRaw(data);
+    setCaseData(mapCase(data));
+  };
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -57,38 +101,7 @@ export function CaseDetails() {
         setLoading(true);
         const data = await cases.getCaseById(id);
         
-        // Map backend data to frontend format
-        const mappedCase = {
-          id: data._id,
-          title: data.case?.subject || data.litigant?.name || "Unknown Case",
-          caseNumber: data.caseNumber || "Pending",
-          status: data.status ? data.status.charAt(0).toUpperCase() + data.status.slice(1) : "Pending",
-          date: data.filingDate || data.createdAt || new Date().toISOString(),
-          type: data.case?.caseType || "Unknown",
-          description: data.case?.causeOfAction || "No description available.",
-          judge: data.assignedJudge?.fullName || "Unassigned",
-          assignedJudgeId: data.assignedJudge?._id ?? data.assignedJudge ?? null,
-          plaintiffs: [data.litigant?.name].filter(Boolean),
-          defendants: [data.case?.causeAgainstWhom].filter(Boolean),
-          attorneys: [data.assignedLawyer?.fullName].filter(Boolean),
-          rawStatus: data.status,
-          hearingType: data.hearingType,
-          documents: (data.documents || []).map((doc: any) => ({
-            id: doc._id,
-            title: doc.title,
-            date: doc.uploadedAt,
-            author: doc.uploadedBy?.fullName || "Unknown",
-            type: documentTypeLabel(doc.mimeType),
-            hasFile: Boolean(doc.publicId)
-          })),
-          timeline: (data.timeline || []).map((item: any, index: number) => ({
-            id: item._id || `t${index}`,
-            event: item.action,
-            date: item.date
-          }))
-        };
-        
-        setCaseData(mappedCase);
+        applyUpdate(data);
         setError(null);
       } catch (err: any) {
         console.error("Failed to fetch case details:", err);
@@ -105,13 +118,14 @@ export function CaseDetails() {
     };
 
     fetchCaseDetails();
-    // Hearings for this case (any status). Errors are ignored: the case page still works without them.
-    if (id) {
-      meetingService.list({ caseId: id, includePast: true })
-        .then((list) => setHearings([...list].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())))
-        .catch(() => setHearings([]));
-    }
   }, [id]);
+
+  // Links like /cases/:id#chat (from the dashboard's Messages list) scroll to the chat once it has rendered
+  useEffect(() => {
+    if (!loading && location.hash === '#chat') {
+      setTimeout(() => document.getElementById('chat')?.scrollIntoView({ behavior: 'smooth' }), 100);
+    }
+  }, [loading, location.hash]);
 
   const MAX_UPLOAD_MB = 10;
 
@@ -132,22 +146,7 @@ export function CaseDetails() {
         onProgress: (percent) => toast.loading(`Uploading ${file.name}… ${percent}%`, { id: toastId }),
       });
       toast.success("Document uploaded", { id: toastId });
-      setCaseData((prev: any) => ({
-        ...prev,
-        documents: (updatedData.documents || []).map((doc: any) => ({
-          id: doc._id,
-          title: doc.title,
-          date: doc.uploadedAt,
-          author: doc.uploadedBy?.fullName || "Unknown",
-          type: documentTypeLabel(doc.mimeType),
-          hasFile: Boolean(doc.publicId)
-        })),
-        timeline: (updatedData.timeline || []).map((item: any, index: number) => ({
-          id: item._id || `t${index}`,
-          event: item.action,
-          date: item.date
-        }))
-      }));
+      applyUpdate(updatedData);
     } catch (err: any) {
       console.error("Upload failed:", err);
       toast.error(err?.response?.data?.message || "Failed to upload document", { id: toastId });
@@ -185,13 +184,12 @@ export function CaseDetails() {
     if (!id) return;
     try {
       setIsActionLoading(true);
-      await cases.performAction(id, {
+      const updated = await cases.performAction(id, {
         status,
         ...decision
       });
       toast.success(`Case ${status === 'approved' ? 'accepted' : 'rejected'} successfully`);
-      // Refresh
-      window.location.reload();
+      applyUpdate(updated);
     } catch (err) {
       console.error("Action failed:", err);
       toast.error("Failed to update case status");
@@ -204,7 +202,7 @@ export function CaseDetails() {
     return <div className="text-center py-12 text-muted-foreground">Loading case details...</div>;
   }
 
-  if (error || !caseData) {
+  if (error || !caseData || !raw) {
     return (
       <div className="text-center py-12">
         <h2 className="text-xl font-semibold">Case not found</h2>
@@ -221,21 +219,23 @@ export function CaseDetails() {
   const isAssignedJudge =
     user?.role === 'judge' && !!caseData.assignedJudgeId && String(caseData.assignedJudgeId) === String(currentUserId);
 
-  const getStatusColor = (status: string) => {
-    switch (status.toLowerCase()) {
-      case "active":
-      case "approved":
-        return "bg-green-500/10 text-green-600 border-green-200";
-      case "pending":
-      case "processing":
-        return "bg-yellow-500/10 text-yellow-600 border-yellow-200";
-      case "closed":
-      case "rejected":
-        return "bg-gray-500/10 text-gray-600 border-gray-200";
-      case "archived":
-        return "bg-red-500/10 text-red-600 border-red-200";
-      default:
-        return "bg-gray-500/10 text-gray-600 border-gray-200";
+  const statusInfo = caseStatusInfo(raw.status);
+  const isCaseLawyer = user?.role === 'lawyer' && String(idOf(raw.assignedLawyer)) === String(currentUserId);
+  const isCaseLitigant = user?.role === 'litigant' && String(idOf(raw.litigantUser)) === String(currentUserId);
+  // Chat opens once a lawyer and a litigant account are both on the case
+  const canChat = (isCaseLawyer || isCaseLitigant) && !!raw.assignedLawyer && !!raw.litigantUser;
+  const chatWith = isCaseLawyer ? raw.litigantUser?.fullName : raw.assignedLawyer?.fullName;
+  const next = raw.nextHearing?.date ? raw.nextHearing : null;
+  const pastHearings: any[] = [...(raw.hearings || [])].reverse();
+
+  const openJudgment = async () => {
+    const tab = window.open('', '_blank');
+    try {
+      const url = await cases.getJudgmentUrl(raw._id);
+      if (tab) tab.location.href = url; else window.location.href = url;
+    } catch (err: any) {
+      tab?.close();
+      toast.error(err?.response?.data?.message || "Could not open the judgment");
     }
   };
 
@@ -319,8 +319,8 @@ export function CaseDetails() {
             </Link>
           </Button>
           <h1 className="text-2xl font-bold tracking-tight">{caseData.title}</h1>
-          <Badge variant="outline" className={`ml-2 ${getStatusColor(caseData.status)}`}>
-            {caseData.status}
+          <Badge variant="outline" className={`ml-2 ${statusInfo.className}`} title={statusInfo.help}>
+            {statusInfo.label}
           </Badge>
         </div>
         <div className="flex items-center space-x-2">
@@ -343,24 +343,38 @@ export function CaseDetails() {
               </Button>
             </>
           )}
-          {isAssignedJudge && ['approved', 'processing'].includes(caseData.rawStatus) && (
-            caseData.hearingType === 'online' ? (
-              <ScheduleHearingDialog
-                caseId={caseData.id}
-                caseNumber={caseData.caseNumber}
-                onScheduled={(h) => setHearings((list) => [...list, h].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()))}
-              />
-            ) : (
-              <span className="text-sm text-muted-foreground">Offline hearing: schedule it in court</span>
-            )
-          )}
         </div>
       </div>
+
+      {raw.status === 'draft' && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm">
+            {isCaseLawyer
+              ? "This case is a draft. Complete the filing details to file it with the court."
+              : "Your lawyer is preparing the filing. You'll see the case number once it's filed."}
+          </p>
+          {isCaseLawyer && <Button asChild size="sm"><Link to={`/filecase?caseId=${raw._id}`}>Complete filing</Link></Button>}
+        </div>
+      )}
+
+      {isAssignedJudge && raw.status !== 'pending' && (
+        <JudgeCasePanel
+          key={raw.updatedAt}
+          caseId={raw._id}
+          raw={raw}
+          onUpdated={applyUpdate}
+          onPatch={(fields) => setRaw((r: any) => ({ ...r, ...fields }))}
+        />
+      )}
 
       <Card>
         <CardHeader className="pb-3">
           <CardTitle>Case Overview</CardTitle>
-          <CardDescription>Case #{caseData.caseNumber} • {caseData.type}</CardDescription>
+          <CardDescription>
+            Case #{caseData.caseNumber} • {raw.category ? labelFor(raw.category) : caseData.type}
+            {raw.subType ? ` (${raw.subType})` : ''}
+            {raw.severity ? ` • ${SEVERITY_LABELS[raw.severity]} priority` : ''}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
@@ -387,10 +401,35 @@ export function CaseDetails() {
                 <p className="text-sm text-muted-foreground">{caseData.defendants.length > 0 ? caseData.defendants.join(", ") : "N/A"}</p>
               </div>
               
-              <div className="space-y-2 md:col-span-2">
+              <div className="space-y-2">
                 <p className="text-sm font-medium">Attorneys</p>
                 <p className="text-sm text-muted-foreground">{caseData.attorneys.length > 0 ? caseData.attorneys.join(", ") : "N/A"}</p>
               </div>
+
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Next hearing</p>
+                <p className="text-sm text-muted-foreground">
+                  {next
+                    ? `${new Date(next.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${next.hearingType === 'online' ? 'Online' : 'In court'}`
+                    : raw.status === 'disposed' ? 'None (case closed)' : 'Not fixed yet'}
+                </p>
+              </div>
+
+              {raw.disposal?.outcome && (
+                <div className="space-y-2 md:col-span-2 rounded-md border p-3">
+                  <p className="text-sm font-medium">
+                    Disposed on {new Date(raw.disposal.date).toLocaleDateString()}: <span className="capitalize">{raw.disposal.outcome}</span>
+                  </p>
+                  {raw.disposal.summary && <p className="text-sm text-muted-foreground whitespace-pre-line">{raw.disposal.summary}</p>}
+                </div>
+              )}
+
+              {raw.judgment?.publicId && (
+                <div className="md:col-span-2 flex flex-wrap items-center gap-3">
+                  <Button variant="outline" size="sm" onClick={openJudgment}><FileText className="h-4 w-4 mr-1" />Download judgment</Button>
+                  <span className="text-xs text-muted-foreground">Uploaded {new Date(raw.judgment.deliveredAt).toLocaleDateString()}</span>
+                </div>
+              )}
             </div>
           </div>
         </CardContent>
@@ -404,49 +443,55 @@ export function CaseDetails() {
         </TabsList>
         
         <TabsContent value="hearings" className="space-y-4 mt-6">
-          {hearings.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">No hearings scheduled yet.</div>
-          ) : (
-            hearings.map((hearing) => {
-              const when = new Date(hearing.scheduledAt);
-              const joinable = canJoinNow(hearing);
-              const isPast = when.getTime() + hearing.durationMinutes * 60 * 1000 < Date.now();
-              return (
-                <Card key={hearing._id} className="hover-card">
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-lg">{hearing.title}</CardTitle>
-                      <Badge variant="outline" className="capitalize bg-primary/10 text-primary border-primary/20">
-                        {isPast && hearing.status !== 'cancelled' ? 'Held' : hearing.status}
-                      </Badge>
+          {!next && pastHearings.length === 0 && (
+            <div className="text-center py-8 text-muted-foreground">No hearings yet.</div>
+          )}
+          {next && (
+            <Card className="hover-card">
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-lg">Next hearing</CardTitle>
+                  <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">Upcoming</Badge>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="flex items-center space-x-2">
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm">{new Date(next.date).toLocaleDateString()}</span>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Clock className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm">{new Date(next.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Video className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm">{next.hearingType === 'online' ? 'Online (video)' : 'In court'}</span>
+                  </div>
+                </div>
+                {next.hearingType === 'online' && next.meeting && (
+                  <div className="mt-4 flex justify-end">
+                    <Button size="sm" onClick={() => navigate(`/meeting/${idOf(next.meeting)}`)}>Open hearing room</Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+          {pastHearings.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-medium text-muted-foreground">Past hearings</h3>
+              <ul className="divide-y rounded-md border">
+                {pastHearings.map((h: any) => (
+                  <li key={h._id} className="p-3 text-sm">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span className="font-medium">{new Date(h.date).toLocaleDateString()} · {h.hearingType === 'online' ? 'Online' : 'In court'}</span>
+                      <span>{h.outcome}</span>
                     </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div className="flex items-center space-x-2">
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm">{when.toLocaleDateString()}</span>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <Clock className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm">{when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {hearing.durationMinutes} min</span>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <Video className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm">Online</span>
-                      </div>
-                    </div>
-                    {!isPast && (
-                      <div className="mt-4 flex justify-end">
-                        <Button size="sm" variant={joinable ? 'default' : 'outline'} onClick={() => navigate(`/meeting/${hearing._id}`)}>
-                          {joinable ? 'Join hearing' : 'Details'}
-                        </Button>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })
+                    {h.summary && <p className="text-muted-foreground mt-1 whitespace-pre-line">{h.summary}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </TabsContent>
 
@@ -503,6 +548,7 @@ export function CaseDetails() {
                   </div>
                   <div className="space-y-1">
                     <p className="text-sm font-medium">{item.event}</p>
+                    {item.description && <p className="text-sm text-muted-foreground">{item.description}</p>}
                     <p className="text-xs text-muted-foreground">
                       {new Date(item.date).toLocaleDateString()}
                     </p>
@@ -513,6 +559,10 @@ export function CaseDetails() {
           </div>
         </TabsContent>
       </Tabs>
+
+      {canChat && currentUserId && (
+        <CaseChat caseId={raw._id} currentUserId={String(currentUserId)} otherName={chatWith} />
+      )}
     </div>
   );
 }

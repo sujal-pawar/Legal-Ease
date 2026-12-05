@@ -1,4 +1,7 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { cases as casesApi } from "@/services/api";
+import { getCategories } from "@/services/meta";
 import { toast } from "sonner";
 import EFilingHeader from "@/components/EfillingBlocks/EFilingHeader";
 import EFilingNavigation from "@/components/EfillingBlocks/EFilingNavigation";
@@ -102,12 +105,47 @@ const eFilingSteps = [
   
   const Efilling = () => {
     const { user } = useAuth();
+    // /filecase?caseId=<id>: a lawyer completing a draft created when they accepted a litigant's request
+    const [searchParams] = useSearchParams();
+    const draftId = searchParams.get('caseId');
+    const [draft, setDraft] = useState({ loading: Boolean(draftId), error: null, litigant: undefined, case: undefined });
+
     // State for form data and current step
     const [currentStep, setCurrentStep] = useState('litigant');
     const [formData, setFormData] = useState({
       litigant: null,
       case: null
     });
+
+    useEffect(() => {
+      if (!draftId) return;
+      casesApi.getCaseById(draftId)
+        .then((c) => {
+          if (c.status !== 'draft') {
+            setDraft({ loading: false, error: 'This case has already been filed.', litigant: undefined, case: undefined });
+            return;
+          }
+          // Only keep fields that have values, so the forms' own defaults fill the rest
+          const clean = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+          setDraft({
+            loading: false,
+            error: null,
+            litigant: clean(c.litigant),
+            case: clean({
+              ...c.case,
+              category: c.category,
+              subType: c.subType,
+              dateOfAction: c.case?.dateOfAction ? new Date(c.case.dateOfAction) : undefined,
+            }),
+          });
+        })
+        .catch((err) => setDraft({
+          loading: false,
+          error: err?.response?.status === 403 ? "You can't open this draft." : 'Could not load the draft case.',
+          litigant: undefined,
+          case: undefined,
+        }));
+    }, [draftId]);
   
     // Memoized handlers
     const handleStepChange = useCallback((stepId) => {
@@ -128,21 +166,41 @@ const eFilingSteps = [
         // Create a Date object from the input date
         const dateObj = new Date(data.dateOfAction);
         
+        // The category picked in the form also becomes the human-readable case type
+        const { category, subType, ...caseFields } = data;
+        const { categories } = await getCategories();
         const formattedData = {
-          ...data,
+          ...caseFields,
+          caseType: categories.find((c) => c.key === category)?.label || category,
           dateOfAction: dateObj.toISOString()
         };
-
-        const response = await api.post('/api/efiled-cases', {
+        const payload = {
           litigant: formData.litigant,
-          case: formattedData
-        });
+          case: formattedData,
+          category,
+          subType: subType || undefined
+        };
+
+        let response;
+        if (draftId) {
+          // Filing a draft uses the shared API client, which doesn't show toasts itself
+          try {
+            response = { data: await casesApi.submitDraft(draftId, payload) };
+          } catch (err) {
+            const first = err?.response?.data?.errors?.[0];
+            toast.error(first?.msg || first?.message || err?.response?.data?.message || 'Could not file the case');
+            return;
+          }
+        } else {
+          response = await api.post('/api/efiled-cases', payload);
+        }
         
         if (response.data) {
           setFormData(prev => ({ 
             ...prev, 
             case: {
               ...data,
+              caseType: formattedData.caseType + (subType ? ` (${subType})` : ''),
               dateOfAction: dateObj // Store the Date object instead of ISO string
             }
           }));
@@ -153,7 +211,7 @@ const eFilingSteps = [
         // Error handling is now done in the axios interceptor
         console.error('Error filing case:', error);
       }
-    }, [formData.litigant]);
+    }, [formData.litigant, draftId]);
   
     const handleStartNew = useCallback(() => {
       setFormData({ litigant: null, case: null });
@@ -169,9 +227,9 @@ const eFilingSteps = [
     const stepContent = useMemo(() => {
       switch (currentStep) {
         case 'litigant':
-          return <LitigantForm onSubmit={handleLitigantSubmit} />;
+          return <LitigantForm key={draftId || 'new'} onSubmit={handleLitigantSubmit} defaultValues={formData.litigant || draft.litigant} />;
         case 'case':
-          return <CaseInformationForm onSubmit={handleCaseSubmit} onBack={handleBackToLitigant} />;
+          return <CaseInformationForm key={draftId || 'new'} onSubmit={handleCaseSubmit} onBack={handleBackToLitigant} defaultValues={draft.case} />;
         case 'complete':
           return (
             <Card className="form-glass w-full max-w-2xl mx-auto animate-slide-up">
@@ -285,7 +343,7 @@ const eFilingSteps = [
         default:
           return null;
       }
-    }, [currentStep, formData, handleLitigantSubmit, handleCaseSubmit, handleBackToLitigant, handleStartNew]);
+    }, [currentStep, formData, handleLitigantSubmit, handleCaseSubmit, handleBackToLitigant, handleStartNew, draft, draftId]);
   
     return (
       <div className="min-h-screen bg-gradient-to-b from-background to-muted/30 pb-16">
@@ -299,8 +357,20 @@ const eFilingSteps = [
             onStepChange={handleStepChange} 
           />
           
+          {draftId && !draft.error && (
+            <p className="mt-6 text-center text-sm text-muted-foreground">
+              Completing a draft for a litigant who chose you. Their details are pre-filled; check and complete everything before filing.
+            </p>
+          )}
           <div className="mt-8">
-            {stepContent}
+            {draft.loading ? (
+              <p className="text-center text-muted-foreground">Loading the draft…</p>
+            ) : draft.error ? (
+              <div className="text-center space-y-4">
+                <p className="text-muted-foreground">{draft.error}</p>
+                <Button asChild><Link to={`/cases/${draftId}`}>Open the case</Link></Button>
+              </div>
+            ) : stepContent}
           </div>
         </div>
         <Footer />

@@ -19,6 +19,9 @@ import {
 import { Button } from "../ui/button";
 import { analytics, cases } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
+import { CaseRequestsPanel } from "./CaseRequestsPanel";
+import { MessagesPanel } from "./MessagesPanel";
+import { LawyerPracticeProfile } from "./LawyerPracticeProfile";
 
 interface DashboardData {
   casesCount: {
@@ -52,12 +55,10 @@ export function LawyerDashboard() {
     const fetchData = async () => {
       try {
         setLoading(true);
-        console.log('LawyerDashboard: Starting data fetch...');
-        console.log('LawyerDashboard: User:', user);
         
         const [dashboardResponse, casesResponse] = await Promise.all([
           analytics.getDashboard(),
-          cases.getCases(),
+          cases.getCases({ sort: 'priority', limit: 3 }),
         ]);
         
         console.log('LawyerDashboard: Dashboard response:', dashboardResponse);
@@ -215,6 +216,13 @@ export function LawyerDashboard() {
           </Card>
         ))}
       </div>
+
+      {/* Litigants asking for representation, and chats with clients */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <CaseRequestsPanel role="lawyer" />
+        <MessagesPanel />
+      </div>
+      <LawyerPracticeProfile />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Recent Case Activity */}

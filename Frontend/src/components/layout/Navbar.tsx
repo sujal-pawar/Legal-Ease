@@ -4,7 +4,7 @@ import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import logo from "../assets/logo.png"
 import logo1 from "../assets/logolight.png"
-import { Menu, X, FileText, Calendar, User, Home, MessageCircle, LogOut } from "lucide-react";
+import { Menu, X, FileText, Calendar, User, Home, MessageCircle, LogOut, Video, Search } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 // Base links that are always shown
@@ -14,9 +14,13 @@ const baseLinks = [
   { name: "LegalAI", href: "/chat", icon: MessageCircle },
 ];
 
-// Role-specific links
-const judgeLinks = [
+// Links for everyone involved in cases
+const caseLinks = [
   { name: "Cases", href: "/cases", icon: Calendar },
+  { name: "Hearings", href: "/meeting", icon: Video },
+];
+const litigantLinks = [
+  { name: "Find a lawyer", href: "/find-lawyer", icon: Search },
 ];
 
 export function Navbar() {
@@ -27,8 +31,11 @@ export function Navbar() {
 
   // Combine links based on user role
   const links = React.useMemo(() => {
-    if (user?.role === 'judge' || user?.role === 'lawyer' || user?.role === 'litigant') {
-      return [...baseLinks, ...judgeLinks];
+    if (user?.role === 'litigant') {
+      return [...baseLinks, ...caseLinks, ...litigantLinks];
+    }
+    if (user?.role === 'judge' || user?.role === 'lawyer') {
+      return [...baseLinks, ...caseLinks];
     }
     return baseLinks;
   }, [user?.role]);
