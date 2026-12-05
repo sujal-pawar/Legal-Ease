@@ -1,15 +1,21 @@
-
 import { useState } from 'react';
 // import Layoxut from '@/components/Layout';
-import ScheduleMeeting from './schedulemeeting';
+import ScheduleMeeting from './ScheduleMeeting';
 import MeetingLink from './MeetingLink';
 import { Navbar } from '../layout/Navbar';
 import { Footer } from '../layout/Footer';
+import { VideoCall } from './VideoCall';
+import { toast } from 'sonner';
+import { api } from '@/services/api';
 
 const MeetingBuilder = () => {
   const [meetingLink, setMeetingLink] = useState<string | null>(null);
+  const [isCallActive, setIsCallActive] = useState(false);
+  const [token, setToken] = useState('');
+  const [channel, setChannel] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
-  const handleMeetingScheduled = (link: string) => {
+  const handleMeetingScheduled = async (link: string) => {
     setMeetingLink(link);
     
     // Scroll to meeting link after a short delay
@@ -18,6 +24,23 @@ const MeetingBuilder = () => {
         behavior: 'smooth'
       });
     }, 100);
+
+    try {
+      // Call your backend to generate a token and channel name using the API service
+      const response = await api.post('/meeting/token', { meetingLink: link });
+      
+      setToken(response.data.token);
+      setChannel(response.data.channel);
+      setIsCallActive(true);
+    } catch (error) {
+      toast.error('Failed to start meeting');
+      setError(error instanceof Error ? error.message : 'An error occurred');
+    }
+  };
+
+  const handleVideoError = (error: Error) => {
+    toast.error(`Video call error: ${error.message}`);
+    setError(error.message);
   };
 
   return (<div>
@@ -26,10 +49,38 @@ const MeetingBuilder = () => {
        
 
         <section className="mb-16">
-          <ScheduleMeeting onScheduled={handleMeetingScheduled} />
+          {isCallActive && token && channel ? (
+            <div>
+              {/* Video Call Section */}
+              <div className="mb-8">
+                <div className="flex items-center justify-center mb-4">
+                  <div className="h-3 w-3 bg-green-500 rounded-full animate-pulse mr-2"></div>
+                  <h2 className="text-xl font-semibold text-green-600">🎥 Video Call Active</h2>
+                </div>
+                <div className="h-[600px] rounded-xl overflow-hidden shadow-lg">
+                  <VideoCall
+                    channelName={channel}
+                    token={token}
+                    uid={Math.floor(Math.random() * 1000000)}
+                    onError={handleVideoError}
+                  />
+                </div>
+              </div>
+              
+              {/* Meeting Details Section */}
+              {meetingLink && (
+                <div className="animate-fade-in">
+                  <MeetingLink meetingLink={meetingLink} />
+                </div>
+              )}
+            </div>
+          ) : (
+            <ScheduleMeeting onScheduled={handleMeetingScheduled} />
+          )}
         </section>
 
-        {meetingLink && (
+        {/* Only show meeting link if video call hasn't started yet */}
+        {meetingLink && !isCallActive && (
           <section id="meeting-link-section" className="mb-16 animate-fade-in">
             <MeetingLink meetingLink={meetingLink} />
           </section>

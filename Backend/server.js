@@ -4,13 +4,10 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
-const caseRoutes = require('./routes/cases');
-const judgeRoutes = require('./routes/judge');
-const lawyerRoutes = require('./routes/lawyer');
-const litigantRoutes = require('./routes/litigant');
-const adminRoutes = require('./routes/admin');
+const caseRoutes = require('./routes/efiledCases');
+const meetingRoutes = require('./routes/meeting');
+const analyticsRoutes = require('./routes/analytics');
 const documentRoutes = require('./routes/documents');
-const hearingRoutes = require('./routes/hearings');
 const swaggerUi = require('swagger-ui-express');
 const swaggerJsdoc = require('swagger-jsdoc');
 
@@ -52,12 +49,9 @@ mongoose.connect(process.env.MONGODB_URI)
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/cases', caseRoutes);
-app.use('/api/judge', judgeRoutes);
-app.use('/api/lawyer', lawyerRoutes);
-app.use('/api/litigant', litigantRoutes);
-app.use('/api/admin', adminRoutes);
+app.use('/api/meeting', meetingRoutes);
+app.use('/api/analytics', analyticsRoutes);
 app.use('/api/documents', documentRoutes);
-app.use('/api/hearings', hearingRoutes);
 app.use('/uploads', express.static(require('path').join(__dirname, 'uploads')));
 
 // Swagger setup
