@@ -9,6 +9,8 @@ import {
 import { Users, FileText, Bell, Settings, Server, Shield, ArrowUp, ArrowDown } from "lucide-react";
 import { analytics } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
+import { AdminCaseAssignment } from "./AdminCaseAssignment";
+import { AdminUserApprovals } from "./AdminUserApprovals";
 
 interface DashboardData {
   casesCount: {
@@ -169,6 +171,10 @@ export function AdminDashboard() {
         ))}
       </div>
       
+      {/* Work queues */}
+      <AdminUserApprovals />
+      <AdminCaseAssignment />
+
       {/* Case Status Overview */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card>

@@ -2,8 +2,10 @@
 import React, { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Calendar, FileText, MessageSquare, DollarSign, Clock } from "lucide-react";
-import { analytics, cases, meetings } from "@/services/api";
+import { analytics, cases } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
+import { CaseRequestsPanel } from "./CaseRequestsPanel";
+import { MessagesPanel } from "./MessagesPanel";
 
 interface DashboardData {
   casesCount: {
@@ -158,6 +160,12 @@ export function LitigantDashboard() {
             </p>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Finding a lawyer, and chats with your lawyer */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <CaseRequestsPanel role="litigant" />
+        <MessagesPanel />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

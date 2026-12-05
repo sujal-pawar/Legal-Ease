@@ -1,21 +1,11 @@
 import { useState } from 'react';
+import { sendChat } from '@/services/chat';
 import { MessageCircle, X, Send } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 interface Message {
   role: 'user' | 'assistant' | 'system';
   content: string;
-}
-
-interface GroqResponse {
-  id: string;
-  choices: Array<{
-    index: number;
-    message: {
-      role: string;
-      content: string;
-    };
-  }>;
 }
 
 export function ChatBot() {
@@ -112,38 +102,12 @@ RESPONSE STYLE:
     });
 
     try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${import.meta.env.VITE_GROQ_API_KEY}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
-          messages: apiMessages,
-          temperature: 0.7,
-          max_tokens: 2048,
-          top_p: 0.9,
-          stream: false
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        console.error('API Error:', errorData);
-        throw new Error(errorData.error?.message || `API request failed with status ${response.status}`);
-      }
-
-      const data: GroqResponse = await response.json();
-      
-      if (!data.choices?.[0]?.message?.content) {
-        throw new Error('Invalid response format from API');
-      }
+      // The backend calls the AI model, so the API key stays on the server
+      const reply = await sendChat(apiMessages);
 
       const assistantMessage: Message = {
         role: 'assistant',
-        content: data.choices[0].message.content,
+        content: reply,
       };
 
       setMessages((prev) => [...prev, assistantMessage]);

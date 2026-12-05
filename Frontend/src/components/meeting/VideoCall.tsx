@@ -1,100 +1,128 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AgoraRTC, {
   IAgoraRTCClient,
   IAgoraRTCRemoteUser,
   ICameraVideoTrack,
   IMicrophoneAudioTrack,
 } from 'agora-rtc-react';
+import { Mic, MicOff, Video, VideoOff, PhoneOff } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 interface VideoCallProps {
-  channelName: string;
+  /** All four come from POST /api/meeting/:id/join */
+  appId: string;
+  channel: string;
   token: string;
-  uid: number;
+  uid: string;
+  onLeave: () => void;
   onError?: (error: Error) => void;
 }
 
-const client = AgoraRTC.createClient({ 
-  mode: 'rtc', 
-  codec: 'vp8'
-});
+/** Plays one remote participant's video into its own tile. */
+function RemoteTile({ user }: { user: IAgoraRTCRemoteUser }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ref.current && user.videoTrack) user.videoTrack.play(ref.current);
+    return () => user.videoTrack?.stop();
+  }, [user, user.videoTrack]);
+  return (
+    <div ref={ref} className="relative aspect-video rounded-lg overflow-hidden bg-black">
+      {!user.hasVideo && <div className="absolute inset-0 flex items-center justify-center text-white/70 text-sm">Camera off</div>}
+    </div>
+  );
+}
 
-export function VideoCall({ channelName, token, uid, onError }: VideoCallProps) {
-  const [users, setUsers] = useState<IAgoraRTCRemoteUser[]>([]);
-  const [localTracks, setLocalTracks] = useState<[ICameraVideoTrack, IMicrophoneAudioTrack]>();
-  const localVideoRef = useRef<HTMLDivElement>(null);
+export function VideoCall({ appId, channel, token, uid, onLeave, onError }: VideoCallProps) {
+  const clientRef = useRef<IAgoraRTCClient | null>(null);
+  // Refs, not state: the cleanup function must see the real tracks to turn the camera off
+  const audioRef = useRef<IMicrophoneAudioTrack | null>(null);
+  const videoRef = useRef<ICameraVideoTrack | null>(null);
+  const localVideoEl = useRef<HTMLDivElement>(null);
+  const [remoteUsers, setRemoteUsers] = useState<IAgoraRTCRemoteUser[]>([]);
   const [joined, setJoined] = useState(false);
+  const [micOn, setMicOn] = useState(true);
+  const [camOn, setCamOn] = useState(true);
 
   useEffect(() => {
-    const init = async () => {
+    const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+    clientRef.current = client;
+    let cancelled = false;
+
+    const refresh = () => setRemoteUsers([...client.remoteUsers]);
+    client.on('user-published', async (user, mediaType) => {
+      await client.subscribe(user, mediaType);
+      if (mediaType === 'audio') user.audioTrack?.play();
+      refresh();
+    });
+    client.on('user-unpublished', refresh);
+    client.on('user-left', refresh);
+
+    (async () => {
       try {
-        await client.join(
-          process.env.VITE_AGORA_APP_ID!,
-          channelName,
-          token,
-          uid
-        );
-        
-        const [audioTrack, videoTrack] = await AgoraRTC.createMicrophoneAndCameraTracks();
-        setLocalTracks([videoTrack, audioTrack]);
-        
-        videoTrack.play(localVideoRef.current!);
-        await client.publish([audioTrack, videoTrack]);
-        
+        await client.join(appId, channel, token, uid);
+        const [audio, video] = await AgoraRTC.createMicrophoneAndCameraTracks();
+        if (cancelled) {
+          audio.close();
+          video.close();
+          return;
+        }
+        audioRef.current = audio;
+        videoRef.current = video;
+        if (localVideoEl.current) video.play(localVideoEl.current);
+        await client.publish([audio, video]);
         setJoined(true);
       } catch (error) {
-        onError?.(error as Error);
+        if (!cancelled) onError?.(error as Error);
       }
-    };
-
-    init();
+    })();
 
     return () => {
-      localTracks?.[0].close();
-      localTracks?.[1].close();
-      client.leave();
+      cancelled = true;
+      audioRef.current?.close();
+      videoRef.current?.close();
+      audioRef.current = null;
+      videoRef.current = null;
+      client.removeAllListeners();
+      client.leave().catch(() => {});
     };
-  }, [channelName, token, uid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appId, channel, token, uid]);
 
-  useEffect(() => {
-    const handleUserPublished = async (user: IAgoraRTCRemoteUser, mediaType: 'audio' | 'video') => {
-      await client.subscribe(user, mediaType);
-      if (mediaType === 'video') {
-        setUsers(prev => [...prev, user]);
-      }
-      if (mediaType === 'audio') {
-        user.audioTrack?.play();
-      }
-    };
-
-    const handleUserUnpublished = (user: IAgoraRTCRemoteUser) => {
-      setUsers(prev => prev.filter(u => u.uid !== user.uid));
-    };
-
-    client.on('user-published', handleUserPublished);
-    client.on('user-unpublished', handleUserUnpublished);
-
-    return () => {
-      client.off('user-published', handleUserPublished);
-      client.off('user-unpublished', handleUserUnpublished);
-    };
-  }, []);
+  const toggleMic = async () => {
+    await audioRef.current?.setEnabled(!micOn);
+    setMicOn(!micOn);
+  };
+  const toggleCam = async () => {
+    await videoRef.current?.setEnabled(!camOn);
+    setCamOn(!camOn);
+  };
 
   return (
-    <div className="grid grid-cols-2 gap-4 h-full">
-      <div ref={localVideoRef} className="w-full h-full rounded-lg overflow-hidden bg-black">
-        {!joined && (
-          <div className="flex items-center justify-center h-full text-white">
-            Joining call...
-          </div>
-        )}
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="relative aspect-video rounded-lg overflow-hidden bg-black">
+          <div ref={localVideoEl} className="absolute inset-0" />
+          <span className="absolute bottom-2 left-2 text-xs text-white bg-black/50 px-2 py-0.5 rounded">You</span>
+          {!joined && <div className="absolute inset-0 flex items-center justify-center text-white">Joining hearing…</div>}
+        </div>
+        {remoteUsers.map((u) => (
+          <RemoteTile key={String(u.uid)} user={u} />
+        ))}
       </div>
-      {users.map(user => (
-        <div 
-          key={user.uid}
-          className="w-full h-full rounded-lg overflow-hidden bg-black"
-          id={`user-${user.uid}`}
-        />
-      ))}
+      {joined && remoteUsers.length === 0 && (
+        <p className="text-sm text-muted-foreground">Waiting for the other participants to join…</p>
+      )}
+      <div className="flex justify-center gap-3">
+        <Button variant="outline" size="icon" onClick={toggleMic} aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}>
+          {micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+        </Button>
+        <Button variant="outline" size="icon" onClick={toggleCam} aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}>
+          {camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
+        </Button>
+        <Button variant="destructive" onClick={onLeave} className="gap-2">
+          <PhoneOff className="h-4 w-4" /> Leave
+        </Button>
+      </div>
     </div>
   );
 }

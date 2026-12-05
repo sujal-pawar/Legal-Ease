@@ -14,6 +14,8 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { auth } from "@/services/api";
+import { useCategories } from "@/services/meta";
+import { DISTRICT_SUGGESTIONS, INDIA_STATES } from "@/data/indiaStates";
 
 interface ProfileFields {
   phoneNumber?: string;
@@ -21,8 +23,11 @@ interface ProfileFields {
   courtId?: string;
   jurisdiction?: string[];
   barNumber?: string;
+  /** Case category keys, e.g. ['criminal', 'family'] */
   specialization?: string[];
   yearsOfExperience?: number;
+  practiceState?: string;
+  practiceDistrict?: string;
 }
 
 export function AuthForm() {
@@ -32,8 +37,10 @@ export function AuthForm() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [profile, setProfile] = useState<ProfileFields>({});
+  const [tab, setTab] = useState<'login' | 'signup'>('login');
   const navigate = useNavigate();
   const { login } = useAuth();
+  const { categories } = useCategories();
 
   // Handle profile field changes
   const handleProfileChange = (field: keyof ProfileFields, value: any) => {
@@ -82,15 +89,40 @@ export function AuthForm() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="specialization">Specialization</Label>
-              <Input
-                id="specialization"
-                placeholder="Enter specialization"
-                value={profile.specialization?.[0] || ''}
-                onChange={(e) => handleProfileChange('specialization', [e.target.value])}
-                required
-              />
+              <Label>Types of case you take</Label>
+              <div className="flex flex-wrap gap-2">
+                {categories.map((c) => {
+                  const selected = profile.specialization?.includes(c.key) ?? false;
+                  return (
+                    <Button key={c.key} type="button" size="sm" variant={selected ? 'default' : 'outline'} aria-pressed={selected}
+                      onClick={() => handleProfileChange('specialization', selected
+                        ? (profile.specialization ?? []).filter((k) => k !== c.key)
+                        : [...(profile.specialization ?? []), c.key])}>
+                      {c.label}
+                    </Button>
+                  );
+                })}
+              </div>
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-2">
+                <Label htmlFor="practiceState">State you practise in</Label>
+                <select id="practiceState" required className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  value={profile.practiceState || ''} onChange={(e) => handleProfileChange('practiceState', e.target.value)}>
+                  <option value="" disabled>Choose a state</option>
+                  {INDIA_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="practiceDistrict">District (optional)</Label>
+                <Input id="practiceDistrict" list="practice-districts" placeholder="Blank = whole state" maxLength={60}
+                  value={profile.practiceDistrict || ''} onChange={(e) => handleProfileChange('practiceDistrict', e.target.value)} />
+                <datalist id="practice-districts">
+                  {(DISTRICT_SUGGESTIONS[profile.practiceState ?? ''] ?? []).map((d) => <option key={d} value={d} />)}
+                </datalist>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">Litigants find you by these. You can add more places from your dashboard.</p>
             <div className="space-y-2">
               <Label htmlFor="yearsOfExperience">Years of Experience</Label>
               <Input
@@ -136,11 +168,15 @@ export function AuthForm() {
       toast.error("Please select a role");
       return;
     }
+    if (role === 'lawyer' && !(profile.specialization?.length)) {
+      toast.error("Choose at least one type of case you take");
+      return;
+    }
     
     setIsLoading(true);
     
     try {
-      const { token, user } = await auth.register({
+      const result = await auth.register({
         email,
         password,
         fullName,
@@ -155,17 +191,31 @@ export function AuthForm() {
           ...(role === 'lawyer' && {
             barNumber: profile.barNumber,
             specialization: profile.specialization,
-            yearsOfExperience: profile.yearsOfExperience
+            yearsOfExperience: profile.yearsOfExperience,
+            practiceLocations: profile.practiceState
+              ? [{ state: profile.practiceState, district: (profile.practiceDistrict ?? '').trim() }]
+              : []
           })
         }
       });
       
-      localStorage.setItem('token', token);
-      login(user);
+      // Judges and lawyers must be approved by an admin first, so there's no token yet
+      if (result.pendingApproval) {
+        toast.success("Account created", {
+          description: "An administrator will review your details. You can log in once it's approved.",
+          duration: 8000,
+        });
+        setPassword('');
+        setTab('login');
+        return;
+      }
+
+      localStorage.setItem('token', result.token);
+      login(result.user);
       toast.success("Account created successfully");
       navigate("/dashboard");
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Registration failed");
+      toast.error(error.response?.data?.message || error.message || "Registration failed");
     } finally {
       setIsLoading(false);
     }
@@ -173,7 +223,7 @@ export function AuthForm() {
 
   return (
     <div className="w-full max-w-md mx-auto">
-      <Tabs defaultValue="login" className="w-full">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as 'login' | 'signup')} className="w-full">
         <TabsList className="grid w-full grid-cols-2 mb-8">
           <TabsTrigger value="login">Login</TabsTrigger>
           <TabsTrigger value="signup">Signup</TabsTrigger>
@@ -266,9 +316,13 @@ export function AuthForm() {
                   <SelectItem value="judge">Judge</SelectItem>
                   <SelectItem value="lawyer">Lawyer</SelectItem>
                   <SelectItem value="litigant">Litigant</SelectItem>
-                  <SelectItem value="admin">Administrator</SelectItem>
                 </SelectContent>
               </Select>
+              {(role === 'judge' || role === 'lawyer') && (
+                <p className="text-sm text-muted-foreground">
+                  {role === 'judge' ? 'Judge' : 'Lawyer'} accounts are checked by an administrator before you can log in.
+                </p>
+              )}
             </div>
 
             {/* Common profile fields */}

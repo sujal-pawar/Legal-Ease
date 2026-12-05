@@ -5,6 +5,7 @@ require('dotenv').config();
 // Import models
 const User = require('../models/User');
 const EFiledCase = require('../models/EFiledCase');
+const { categoryFromLabel } = require('../constants/caseCategories');
 const Meeting = require('../models/Meeting');
 
 // Demo data
@@ -42,7 +43,10 @@ const demoUsers = [
       phoneNumber: '+1-555-0201',
       address: '789 Law Street, Legal City, LC 12347',
       barNumber: 'BAR12345',
-      specialization: ['civil litigation', 'corporate law'],
+      // Category keys from constants/caseCategories.js, so "Find a lawyer" can match them
+      specialization: ['civil', 'consumer'],
+      practiceLocations: [{ state: 'Maharashtra', district: 'Pune' }],
+      bio: 'Civil and consumer disputes, property and contract matters.',
       yearsOfExperience: 8,
       cases: { active: 15, completed: 42 },
       ratings: { average: 4.7, total: 28 }
@@ -57,7 +61,9 @@ const demoUsers = [
       phoneNumber: '+1-555-0202',
       address: '321 Legal Plaza, Legal City, LC 12348',
       barNumber: 'BAR67890',
-      specialization: ['criminal defense', 'family law'],
+      specialization: ['criminal', 'family'],
+      practiceLocations: [{ state: 'Maharashtra', district: '' }, { state: 'Delhi', district: 'New Delhi' }],
+      bio: 'Criminal defence and family law. Practises across Maharashtra and in New Delhi.',
       yearsOfExperience: 12,
       cases: { active: 8, completed: 67 },
       ratings: { average: 4.9, total: 45 }
@@ -286,8 +292,10 @@ async function seedDatabase() {
     console.log('👥 Creating demo users...');
     const createdUsers = [];
     for (const userData of demoUsers) {
+      // Demo accounts are pre-approved so they can log in straight away
       const user = new User({
-        ...userData
+        ...userData,
+        status: 'active'
       });
       await user.save();
       createdUsers.push(user);
@@ -297,8 +305,22 @@ async function seedDatabase() {
     // Create cases
     console.log('📁 Creating demo cases...');
     const createdCases = [];
-    for (const caseData of demoCases) {
-      const efiledCase = new EFiledCase(caseData);
+    const byEmail = Object.fromEntries(createdUsers.map((u) => [u.email, u]));
+    const lawyers = [byEmail['lawyer1@lawfirm.com'], byEmail['lawyer2@associates.com']];
+    const litigants = [byEmail['plaintiff1@email.com'], byEmail['defendant1@email.com']];
+    const judge = byEmail['judge1@court.gov'];
+    for (const [i, caseData] of demoCases.entries()) {
+      // Link each demo case to real accounts so the role-based access rules have something to show.
+      // Pending cases are left without a judge so they appear in the admin's assignment queue.
+      const lawyer = lawyers[i % lawyers.length];
+      const efiledCase = new EFiledCase({
+        ...caseData,
+        category: categoryFromLabel(caseData.case.caseType),
+        filedBy: lawyer._id,
+        assignedLawyer: lawyer._id,
+        litigantUser: litigants[i % litigants.length]._id,
+        ...(caseData.status !== 'pending' && { assignedJudge: judge._id })
+      });
       await efiledCase.save();
       createdCases.push(efiledCase);
       console.log(`   ✅ Created case: ${efiledCase.caseNumber}`);
@@ -306,8 +328,26 @@ async function seedDatabase() {
 
     // Create meetings
     console.log('📅 Creating demo meetings...');
-    for (const meetingData of demoMeetings) {
-      const meeting = new Meeting(meetingData);
+    const caseByNumber = Object.fromEntries(createdCases.map((c) => [c.caseNumber, c]));
+    for (const [i, meetingData] of demoMeetings.entries()) {
+      const { participants, duration, meetingLink, ...rest } = meetingData;
+      const linkedCase = caseByNumber[meetingData.caseNumber];
+      if (!linkedCase) {
+        console.log(`   ⚠️  Skipped meeting "${meetingData.title}": no case ${meetingData.caseNumber}`);
+        continue;
+      }
+      // Demo hearings are placed in the coming days so they show up as "upcoming"
+      const scheduledAt = new Date();
+      scheduledAt.setDate(scheduledAt.getDate() + i + 1);
+      scheduledAt.setHours(10 + i, 0, 0, 0);
+      const emails = [participants.judge, ...participants.lawyers, ...participants.litigants];
+      const meeting = new Meeting({
+        ...rest,
+        case: linkedCase._id,
+        scheduledAt,
+        durationMinutes: parseInt(duration, 10) || 60,
+        participants: emails.map((e) => byEmail[e]?._id).filter(Boolean)
+      });
       await meeting.save();
       console.log(`   ✅ Created meeting: ${meeting.title}`);
     }
