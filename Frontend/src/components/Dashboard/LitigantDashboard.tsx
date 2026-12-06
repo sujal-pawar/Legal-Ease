@@ -4,6 +4,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Calendar, FileText, MessageSquare, DollarSign, Clock } from "lucide-react";
 import { analytics, cases } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
+import { CaseRequestsPanel } from "./CaseRequestsPanel";
+import { MessagesPanel } from "./MessagesPanel";
 
 interface DashboardData {
   casesCount: {
@@ -82,7 +84,7 @@ export function LitigantDashboard() {
           <p className="text-red-500 mb-2">{error}</p>
           <button 
             onClick={() => window.location.reload()} 
-            className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90"
+            className="px-4 py-2 bg-primary text-primary-foreground rounded hover:bg-primary/90"
           >
             Retry
           </button>
@@ -158,6 +160,12 @@ export function LitigantDashboard() {
             </p>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Finding a lawyer, and chats with your lawyer */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <CaseRequestsPanel role="litigant" />
+        <MessagesPanel />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

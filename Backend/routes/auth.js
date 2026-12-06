@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
+const { normalizeLawyerProfile } = require('../utils/lawyerProfile');
 
 // Admin accounts are never created through public signup (use the seed script or an existing admin).
 const SIGNUP_ROLES = ['judge', 'lawyer', 'litigant'];
@@ -57,6 +58,19 @@ router.post('/register', [
       return res.status(400).json({ message: 'User already exists' });
     }
 
+    // Lawyers' categories and locations decide who finds them, so they must be valid
+    let lawyerFields = {};
+    if (role === 'lawyer') {
+      lawyerFields = normalizeLawyerProfile({
+        specialization: profile?.specialization || [],
+        practiceLocations: profile?.practiceLocations || [],
+        bio: profile?.bio || ''
+      });
+      if (lawyerFields.error) {
+        return res.status(400).json({ message: lawyerFields.error });
+      }
+    }
+
     // Create new user with profile data
     user = new User({
       email,
@@ -73,7 +87,7 @@ router.post('/register', [
         }),
         ...(role === 'lawyer' && {
           barNumber: profile?.barNumber,
-          specialization: profile?.specialization || [],
+          ...lawyerFields,
           yearsOfExperience: profile?.yearsOfExperience || 0,
           cases: { active: 0, completed: 0 },
           ratings: { average: 0, total: 0 }

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect, authorize } = require('../middleware/auth');
 const User = require('../models/User');
+const { normalizeLawyerProfile } = require('../utils/lawyerProfile');
 
 // @route   GET /api/users
 // @desc    Get all users (with optional filtering)
@@ -63,6 +64,17 @@ router.put('/:id', protect, async (req, res) => {
     if (email) user.email = email;
 
     if (profile && typeof profile === 'object') {
+      // Lawyer matching fields are validated as a group
+      const matching = normalizeLawyerProfile({
+        specialization: profile.specialization,
+        practiceLocations: profile.practiceLocations,
+        bio: profile.bio
+      });
+      if (matching.error) {
+        return res.status(400).json({ message: matching.error });
+      }
+      Object.assign(profile, matching);
+
       // The credentials an admin checked when approving the account can only be changed by an admin
       const VERIFIED_FIELDS = ['barNumber', 'courtId'];
       for (const [key, value] of Object.entries(profile)) {

@@ -37,11 +37,14 @@ import {
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { useCategories } from '@/services/meta';
 
 // Form schema for validation
 const formSchema = z.object({
   courtType: z.string().min(1, { message: "Court type is required." }),
-  caseType: z.string().min(1, { message: "Case type is required." }),
+  // Key from the shared category list (GET /api/meta/categories)
+  category: z.string().min(1, { message: "Case category is required." }),
+  subType: z.string().optional(),
   relief: z.string().min(5, { message: "Relief details are required." }),
   causeOfAction: z.string().min(5, { message: "Cause of action is required." }),
   dateOfAction: z.date({
@@ -56,6 +59,8 @@ const formSchema = z.object({
 
 interface CaseInformationFormProps {
   onSubmit: (data: z.infer<typeof formSchema>) => void;
+  /** Pre-filled values, e.g. from a lawyer's draft case */
+  defaultValues?: Partial<z.infer<typeof formSchema>>;
   onBack: () => void;
   className?: string;
 }
@@ -69,15 +74,6 @@ const courtTypes = [
   "Labour Court"
 ];
 
-const caseTypes = [
-  "Civil",
-  "Criminal",
-  "Family",
-  "Consumer",
-  "Labour",
-  "Tax",
-  "Constitutional"
-];
 
 const FieldWrapper = React.memo(({ children, icon }: { children: React.ReactNode, icon: React.ReactNode }) => (
   <div className="relative">
@@ -93,22 +89,32 @@ FieldWrapper.displayName = 'FieldWrapper';
 const CaseInformationForm: React.FC<CaseInformationFormProps> = React.memo(({ 
   onSubmit, 
   onBack,
-  className 
+  className,
+  defaultValues
 }) => {
+  const { categories } = useCategories();
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       courtType: "",
-      caseType: "",
+      category: "",
+      subType: "",
       relief: "",
       causeOfAction: "",
       subject: "",
       valuation: "",
       causeAgainstWhom: "",
       actDetails: "",
-      sectionDetails: ""
+      sectionDetails: "",
+      ...defaultValues
     }
   });
+
+  const selectedCategory = form.watch("category");
+  const subTypes = useMemo(
+    () => categories.find((c) => c.key === selectedCategory)?.subTypes ?? [],
+    [categories, selectedCategory]
+  );
 
   const handleSubmit = useCallback((data: z.infer<typeof formSchema>) => {
     toast.success("Case information saved successfully");
@@ -154,20 +160,20 @@ const CaseInformationForm: React.FC<CaseInformationFormProps> = React.memo(({
               
               <FormField
                 control={form.control}
-                name="caseType"
+                name="category"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Case Type</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <FormLabel>Case Category</FormLabel>
+                    <Select onValueChange={(v) => { field.onChange(v); form.setValue("subType", ""); }} value={field.value}>
                       <FormControl>
                         <SelectTrigger className="input-glass">
-                          <SelectValue placeholder="Select case type" />
+                          <SelectValue placeholder="Select category" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {caseTypes.map((type) => (
-                          <SelectItem key={type} value={type}>
-                            {type}
+                        {categories.map((c) => (
+                          <SelectItem key={c.key} value={c.key}>
+                            {c.label}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -176,7 +182,32 @@ const CaseInformationForm: React.FC<CaseInformationFormProps> = React.memo(({
                   </FormItem>
                 )}
               />
-              
+
+              <FormField
+                control={form.control}
+                name="subType"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Sub-type (optional)</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value || undefined} disabled={!selectedCategory}>
+                      <FormControl>
+                        <SelectTrigger className="input-glass">
+                          <SelectValue placeholder={selectedCategory ? "Select sub-type" : "Select category first"} />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {subTypes.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
               <FormField
                 control={form.control}
                 name="causeOfAction"
@@ -361,14 +392,10 @@ const CaseInformationForm: React.FC<CaseInformationFormProps> = React.memo(({
                 type="button"
                 variant="outline"
                 onClick={onBack}
-                className="text-black border-black hover:bg-black/5"
               >
                 Back
               </Button>
-              <Button 
-                type="submit" 
-                className="bg-primary hover:bg-primary/90 text-black"
-              >
+              <Button type="submit">
                 Submit Case
               </Button>
             </div>

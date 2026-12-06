@@ -35,8 +35,16 @@ const userSchema = new mongoose.Schema({
     jurisdiction: [String],
     // Lawyer specific fields
     barNumber: String,
+    // Case category keys from constants/caseCategories.js, e.g. ['criminal', 'family']
     specialization: [String],
     yearsOfExperience: Number,
+    // Where the lawyer practises. An empty district means the whole state.
+    practiceLocations: [{
+      _id: false,
+      state: { type: String, trim: true },
+      district: { type: String, trim: true, default: '' }
+    }],
+    bio: { type: String, maxlength: 600 },
     education: [{
       degree: String,
       institution: String,

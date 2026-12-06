@@ -1,3 +1,4 @@
+import { DISTRICT_SUGGESTIONS, INDIA_STATES } from '@/data/indiaStates';
 import React, { useCallback, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -42,23 +43,13 @@ const formSchema = z.object({
 
 interface LitigantFormProps {
   onSubmit: (data: z.infer<typeof formSchema>) => void;
+  /** Pre-filled values, e.g. from a lawyer's draft case */
+  defaultValues?: Partial<z.infer<typeof formSchema>>;
   className?: string;
 }
 
-const statesList = [
-  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", 
-  "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", 
-  "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", 
-  "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", 
-  "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"
-];
-
-// Sample district data - in a real app you would fetch this based on selected state
-const districtsByState: Record<string, string[]> = {
-  "Maharashtra": ["Mumbai", "Pune", "Nagpur", "Thane", "Nashik"],
-  "Karnataka": ["Bangalore", "Mysore", "Hubli", "Mangalore", "Belgaum"],
-  // Add districts for other states as needed
-};
+// Districts: any district can be typed; a few common ones are suggested per state.
+// (The old dropdown only had districts for two states, so filing was impossible elsewhere.)
 
 const FieldWrapper = React.memo(({ children, icon }: { children: React.ReactNode, icon: React.ReactNode }) => (
   <div className="relative">
@@ -71,7 +62,7 @@ const FieldWrapper = React.memo(({ children, icon }: { children: React.ReactNode
 
 FieldWrapper.displayName = 'FieldWrapper';
 
-const LitigantForm: React.FC<LitigantFormProps> = React.memo(({ onSubmit, className }) => {
+const LitigantForm: React.FC<LitigantFormProps> = React.memo(({ onSubmit, className, defaultValues }) => {
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -80,15 +71,13 @@ const LitigantForm: React.FC<LitigantFormProps> = React.memo(({ onSubmit, classN
       state: "",
       district: "",
       mobileNumber: "",
-      aadharNumber: ""
+      aadharNumber: "",
+      ...defaultValues
     }
   });
 
   const selectedState = form.watch("state");
-  const districts = useMemo(() => 
-    selectedState ? (districtsByState[selectedState] || []) : [], 
-    [selectedState]
-  );
+  const districtSuggestions = useMemo(() => DISTRICT_SUGGESTIONS[selectedState] ?? [], [selectedState]);
 
   const handleSubmit = useCallback((data: z.infer<typeof formSchema>) => {
     toast.success("Litigant details saved successfully");
@@ -201,7 +190,7 @@ const LitigantForm: React.FC<LitigantFormProps> = React.memo(({ onSubmit, classN
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent className="max-h-80">
-                        {statesList.map((state) => (
+                        {INDIA_STATES.map((state) => (
                           <SelectItem key={state} value={state}>
                             {state}
                           </SelectItem>
@@ -219,30 +208,19 @@ const LitigantForm: React.FC<LitigantFormProps> = React.memo(({ onSubmit, classN
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>District</FormLabel>
-                    <Select 
-                      onValueChange={field.onChange} 
-                      defaultValue={field.value}
-                      disabled={!selectedState || districts.length === 0}
-                    >
-                      <FormControl>
-                        <SelectTrigger className="input-glass">
-                          <SelectValue placeholder={selectedState ? "Select district" : "Select state first"} />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent className="max-h-80">
-                        {districts.length > 0 ? (
-                          districts.map((district) => (
-                            <SelectItem key={district} value={district}>
-                              {district}
-                            </SelectItem>
-                          ))
-                        ) : (
-                          <SelectItem value="no-districts" disabled>
-                            No districts available
-                          </SelectItem>
-                        )}
-                      </SelectContent>
-                    </Select>
+                    <FormControl>
+                      <Input
+                        placeholder={selectedState ? "Type the district" : "Select state first"}
+                        className="input-glass"
+                        list="litigant-districts"
+                        maxLength={60}
+                        disabled={!selectedState}
+                        {...field}
+                      />
+                    </FormControl>
+                    <datalist id="litigant-districts">
+                      {districtSuggestions.map((d) => <option key={d} value={d} />)}
+                    </datalist>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -250,10 +228,7 @@ const LitigantForm: React.FC<LitigantFormProps> = React.memo(({ onSubmit, classN
             </div>
 
             <div className="flex justify-end pt-4">
-              <Button 
-                type="submit" 
-                className="bg-primary hover:bg-primary/90 text-black px-6 py-2 rounded-md transition-all duration-200"
-              >
+              <Button type="submit" className="px-6">
                 Next Step
               </Button>
             </div>

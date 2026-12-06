@@ -40,7 +40,7 @@ export function Hero() {
       <div className="container mx-auto px-4 relative z-10 py-20 md:py-32">
         <div className="max-w-4xl mx-auto text-center">
           <div className="inline-flex items-center px-3 py-1 mb-6 rounded-full bg-secondary/80 backdrop-blur-sm border border-border text-sm font-medium">
-            <span className="mr-2 bg-primary text-white text-xs px-2 py-0.5 rounded-full">New</span>
+            <span className="mr-2 bg-primary text-primary-foreground text-xs px-2 py-0.5 rounded-full">New</span>
             <span>Introducing AI-powered legal research</span>
           </div>
 
