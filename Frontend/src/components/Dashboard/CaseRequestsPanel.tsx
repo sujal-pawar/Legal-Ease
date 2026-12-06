@@ -57,8 +57,10 @@ export function CaseRequestsPanel({ role }: { role: "litigant" | "lawyer" }) {
     try {
       setBusyId(r._id);
       const { caseId } = await caseRequests.accept(r._id);
-      toast.success("Request accepted", { description: "Complete the filing details to file the case." });
-      navigate(`/filecase?caseId=${caseId}`);
+      toast.success("Request accepted", {
+        description: "Talk to your client and collect their details and documents, then file the case.",
+      });
+      navigate(`/cases/${caseId}`);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Could not accept the request");
       await load();
@@ -83,7 +85,7 @@ export function CaseRequestsPanel({ role }: { role: "litigant" | "lawyer" }) {
         </CardTitle>
         <CardDescription>
           {isLawyer
-            ? "Litigants who chose you. Accepting creates a draft case for you to complete and file."
+            ? "Litigants who chose you. Accepting opens a draft case where you and your client prepare the filing together."
             : <>Requests you've sent. <Link className="underline" to="/find-lawyer">Find a lawyer</Link></>}
         </CardDescription>
       </CardHeader>
@@ -127,9 +129,7 @@ export function CaseRequestsPanel({ role }: { role: "litigant" | "lawyer" }) {
                   )}
                   {r.status === "accepted" && r.efiledCase && (
                     <Button size="sm" variant="outline" asChild>
-                      <Link to={isLawyer ? `/filecase?caseId=${r.efiledCase}` : `/cases/${r.efiledCase}`}>
-                        {isLawyer ? "Open draft" : "Open case"}
-                      </Link>
+                      <Link to={`/cases/${r.efiledCase}`}>Open case</Link>
                     </Button>
                   )}
                   {!isLawyer && ["declined", "expired"].includes(r.status) && (

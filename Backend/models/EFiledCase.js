@@ -85,6 +85,15 @@ const eFiledCaseSchema = new mongoose.Schema({
   // `litigant` above only holds their details as text.
   litigantUser: { ...userRef, index: true },
 
+  // Set on drafts created from a litigant's request (routes/caseRequests.js): what the litigant
+  // asked for, and when they filled in their own details for the lawyer
+  intake: {
+    summary: String,
+    message: String,
+    requestedAt: Date,
+    litigantDetailsAt: Date
+  },
+
   // The next hearing the judge has fixed
   nextHearing: {
     date: Date,

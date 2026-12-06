@@ -225,6 +225,10 @@ export const cases = {
     return response.data.url;
   },
 
+  /** Litigant fills in their own details on a draft their lawyer is preparing */
+  saveLitigantDetails: async (id: string, data: { name: string; mobileNumber: string; aadharNumber: string; address: string; state: string; district: string }) =>
+    (await api.put(`/efiled-cases/${id}/litigant-details`, data)).data,
+
   /** Lawyer files a draft case (created when they accepted a litigant's request) */
   submitDraft: async (id: string, data: { litigant: any; case: any; category?: string; subType?: string }) =>
     (await api.put(`/efiled-cases/${id}/submit`, data)).data,

@@ -9,6 +9,7 @@ const storage = require('../services/storage');
 const emailService = require('../services/email');
 const { checkHearingTime, createOnlineHearing, cancelUpcomingHearings } = require('../services/hearings');
 const { isValidCategory, isValidSubType, categoryFromLabel } = require('../constants/caseCategories');
+const { isValidState } = require('../constants/indiaStates');
 const Meeting = require('../models/Meeting');
 const { DISPOSAL_OUTCOMES } = EFiledCase;
 
@@ -528,6 +529,75 @@ router.put('/:id/assign-judge', protect, authorize('admin'), async (req, res) =>
 // ---------------------------------------------------------------------------
 // Drafts: created when a lawyer accepts a litigant's request (routes/caseRequests.js)
 // ---------------------------------------------------------------------------
+
+// @route   PUT /api/efiled-cases/:id/litigant-details
+// @desc    The litigant fills in their own details on a draft their lawyer is preparing.
+//          Body: { name, mobileNumber, aadharNumber, address, state, district }
+// @access  Private (the draft's litigant)
+router.put('/:id/litigant-details', protect, authorize('litigant'), async (req, res) => {
+  try {
+    const efiledCase = await populateCase(EFiledCase.findById(req.params.id));
+    if (!efiledCase) {
+      return res.status(404).json({ message: 'Case not found' });
+    }
+    if (!sameId(efiledCase.litigantUser, req.user)) {
+      return res.status(403).json({ message: 'Only the litigant on this case can add these details' });
+    }
+    if (efiledCase.status !== 'draft') {
+      return res.status(400).json({ message: 'This case has been filed. Ask your lawyer to change the details.' });
+    }
+
+    const text = (v) => (typeof v === 'string' ? v.trim() : '');
+    const details = {
+      name: text(req.body.name),
+      mobileNumber: text(req.body.mobileNumber).replace(/\s+/g, ''),
+      aadharNumber: text(req.body.aadharNumber).replace(/\s+/g, ''),
+      address: text(req.body.address),
+      state: text(req.body.state),
+      district: text(req.body.district)
+    };
+    const problems = [];
+    if (details.name.length < 2) problems.push('Name must be at least 2 characters');
+    if (!/^\d{10}$/.test(details.mobileNumber)) problems.push('Mobile number must be 10 digits');
+    if (!/^\d{12}$/.test(details.aadharNumber)) problems.push('Aadhaar number must be 12 digits');
+    if (details.address.length < 5) problems.push('Please enter your full address');
+    if (!isValidState(details.state)) problems.push('Choose a valid state');
+    if (!details.district || details.district.length > 60) problems.push('District is required');
+    if (problems.length) {
+      return res.status(400).json({ message: problems[0], errors: problems.map((msg) => ({ msg })) });
+    }
+
+    for (const [key, value] of Object.entries(details)) efiledCase.set(`litigant.${key}`, value);
+    const firstTime = !efiledCase.intake?.litigantDetailsAt;
+    efiledCase.set('intake.litigantDetailsAt', new Date());
+    efiledCase.timeline.push({
+      action: firstTime ? 'Litigant Details Added' : 'Litigant Details Updated',
+      description: 'The litigant filled in their personal details for the filing',
+      performedBy: req.user._id
+    });
+    await efiledCase.save();
+
+    // Let the lawyer know the client has done their part
+    if (firstTime && efiledCase.assignedLawyer?.email) {
+      await emailService.sendNotification({
+        to: efiledCase.assignedLawyer.email,
+        subject: `${details.name} added their details`,
+        heading: 'Your client has added their details',
+        lines: [
+          `Dear ${efiledCase.assignedLawyer.fullName},`,
+          `${details.name} has filled in their personal details for the case you accepted.`,
+          'Review them, check any documents they uploaded, then complete and file the case.'
+        ],
+        link: { url: `${process.env.FRONTEND_URL}/cases/${efiledCase._id}`, text: 'Open the case' }
+      });
+    }
+
+    sendCase(res, req.user, await populateCase(EFiledCase.findById(efiledCase._id)));
+  } catch (error) {
+    console.error('Error saving litigant details:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
 
 // @route   PUT /api/efiled-cases/:id/submit
 // @desc    File a draft case: body { litigant, case, category?, subType? } with the full filing details

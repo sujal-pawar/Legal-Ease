@@ -25,6 +25,7 @@ import {
 import { cases } from "@/services/api";
 import { JudgeCasePanel } from "./JudgeCasePanel";
 import { CaseChat } from "./CaseChat";
+import { DraftPreparation } from "./DraftPreparation";
 import { caseStatusInfo, SEVERITY_LABELS } from "@/lib/caseStatus";
 import { useCategories } from "@/services/meta";
 
@@ -346,15 +347,8 @@ export function CaseDetails() {
         </div>
       </div>
 
-      {raw.status === 'draft' && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm">
-            {isCaseLawyer
-              ? "This case is a draft. Complete the filing details to file it with the court."
-              : "Your lawyer is preparing the filing. You'll see the case number once it's filed."}
-          </p>
-          {isCaseLawyer && <Button asChild size="sm"><Link to={`/filecase?caseId=${raw._id}`}>Complete filing</Link></Button>}
-        </div>
+      {raw.status === 'draft' && (isCaseLawyer || isCaseLitigant) && (
+        <DraftPreparation raw={raw} isCaseLawyer={isCaseLawyer} isCaseLitigant={isCaseLitigant} onUpdated={applyUpdate} />
       )}
 
       {isAssignedJudge && raw.status !== 'pending' && (

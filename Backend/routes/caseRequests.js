@@ -131,7 +131,7 @@ router.put('/:id/accept', protect, authorize('lawyer'), async (req, res) => {
       { _id: req.params.id, lawyer: req.user._id, status: 'pending', expiresAt: { $gt: new Date() } },
       { $set: { status: 'accepted', respondedAt: new Date() } },
       { new: true }
-    ).populate('litigant', 'fullName email profile.phoneNumber');
+    ).populate('litigant', 'fullName email profile.phoneNumber profile.address');
     if (!request) {
       const [code, message] = await explainRequest(req.params.id, 'lawyer', req.user._id);
       return res.status(code).json({ message });
@@ -143,15 +143,22 @@ router.put('/:id/accept', protect, authorize('lawyer'), async (req, res) => {
         status: 'draft',
         category: request.category,
         subType: request.subType,
+        // Whatever we already know; the litigant completes the rest on the case page
         litigant: {
           name: request.litigant.fullName,
           mobileNumber: request.litigant.profile?.phoneNumber,
+          address: request.litigant.profile?.address,
           state: request.state,
           district: request.district
         },
         case: {
           caseType: categoryLabel(request.category),
           causeOfAction: request.summary
+        },
+        intake: {
+          summary: request.summary,
+          message: request.message,
+          requestedAt: request.createdAt
         },
         assignedLawyer: req.user._id,
         litigantUser: request.litigant._id,
@@ -177,8 +184,9 @@ router.put('/:id/accept', protect, authorize('lawyer'), async (req, res) => {
       heading: 'Your lawyer request was accepted',
       lines: [
         `Dear ${request.litigant.fullName},`,
-        `${req.user.fullName} has agreed to take your case. They will now prepare and file it.`,
-        'You can message your lawyer from the case page.'
+        `${req.user.fullName} has agreed to take your case.`,
+        'Next: open your case to add your details (address, mobile, Aadhaar) and upload any documents, such as an FIR, notices or agreements.',
+        'You can also message your lawyer from the case page. Your lawyer files the case once they have what they need.'
       ],
       link: { url: frontend(`/cases/${draft._id}`), text: 'Open your case' }
     });
