@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { CaseStatusTracker } from './CaseStatusTracker';
+import { COURT_CALENDAR, getCourtYear, isCourtHoliday, toCalendarEnd } from '@/data/courtHolidays';
 
 interface Event {
   id?: string;
@@ -33,37 +34,14 @@ interface Event {
   currentStage?: string;
 }
 
-// Supreme Court Holidays 2025
-const HOLIDAYS_2025: Event[] = [
-  { title: 'New Year Holiday', start: '2025-01-01', color: '#ff9f89', display: 'background' },
-  { title: 'Local Holiday', start: '2025-01-13', color: '#ff9f89', display: 'background' },
-  { title: 'Makar Sankranti/Magh Bihu/Pongal', start: '2025-01-14', color: '#ff9f89', display: 'background' },
-  { title: 'Maha Shivaratri', start: '2025-02-26', color: '#ff9f89', display: 'background' },
-  { title: 'Holi Holidays', start: '2025-03-10', end: '2025-03-15', color: '#ff9f89', display: 'background' },
-  { title: 'Id-ul-Fitr', start: '2025-03-31', color: '#ff9f89', display: 'background' },
-  { title: 'Mahavir Jayanti', start: '2025-04-10', color: '#ff9f89', display: 'background' },
-  { title: 'Good Friday', start: '2025-04-18', color: '#ff9f89', display: 'background' },
-  { title: 'Buddha Purnima', start: '2025-05-13', color: '#ff9f89', display: 'background' },
-  { title: 'Independence Day', start: '2025-08-15', color: '#ff9f89', display: 'background' },
-  { title: 'Janmashtami', start: '2025-08-16', color: '#ff9f89', display: 'background' },
-  { title: 'Ganesh Chaturthi', start: '2025-08-27', color: '#ff9f89', display: 'background' },
-  { title: 'Milad-un-Nabi or Id-e-Milad', start: '2025-09-05', color: '#ff9f89', display: 'background' },
-  { title: 'Dussehra Holidays', start: '2025-09-29', end: '2025-10-04', color: '#ff9f89', display: 'background' },
-  { title: 'Diwali Holidays', start: '2025-10-20', end: '2025-10-25', color: '#ff9f89', display: 'background' },
-  { title: 'Guru Nanak Birthday', start: '2025-11-05', color: '#ff9f89', display: 'background' },
-  { title: 'Christmas & New Year Holidays', start: '2025-12-22', end: '2025-12-31', color: '#ff9f89', display: 'background' }
-];
+const HOLIDAY_COLOR = '#ff9f89';
+const PARTIAL_COLOR = '#fff2b2';
 
-// Partial Court Working Days
-const PARTIAL_WORKING_DAYS: Event[] = [
-  { 
-    title: 'Partial Court Working', 
-    start: '2025-05-26', 
-    end: '2025-07-13', 
-    color: '#fff2b2', 
-    display: 'background' 
-  }
-];
+// Background events for every year that has calendar data (see src/data/courtHolidays.ts)
+const COURT_CLOSURE_EVENTS: Event[] = Object.values(COURT_CALENDAR).flatMap((year) => [
+  ...year.holidays.map((h) => ({ title: h.title, start: h.start, end: toCalendarEnd(h.end), color: HOLIDAY_COLOR, display: 'background' as const })),
+  ...year.partialWorkingDays.map((p) => ({ title: p.title, start: p.start, end: toCalendarEnd(p.end), color: PARTIAL_COLOR, display: 'background' as const })),
+]);
 
 const Legend = () => (
   <div className="flex flex-wrap gap-4 items-center mt-4 text-sm p-4 bg-secondary/10 rounded-lg">
@@ -82,17 +60,29 @@ const Legend = () => (
   </div>
 );
 
-const Notes = () => (
-  <Card className="mt-4 p-4">
-    <h3 className="font-semibold mb-2 text-primary">Important Notes:</h3>
-    <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
-      <li>Court working hours: 10:30 AM to 4:30 PM</li>
-      <li>Partial Court working days: May 26 - July 13, 2025</li>
-      <li>Sundays are non-working days</li>
-      <li>The Court will remain closed during Christmas/New Year holidays (Dec 22, 2025 - Jan 1, 2026)</li>
-    </ul>
-  </Card>
-);
+const Notes = ({ year }: { year: number }) => {
+  const data = getCourtYear(year);
+  return (
+    <Card className="mt-4 p-4">
+      <h3 className="font-semibold mb-2 text-primary">Important Notes ({year}):</h3>
+      {!data && (
+        <p className="mb-2 text-sm font-medium text-amber-700 dark:text-amber-400">
+          The holiday list for {year} isn't available yet, so no holidays are shown for this year.
+        </p>
+      )}
+      {data?.provisional && (
+        <p className="mb-2 text-sm font-medium text-amber-700 dark:text-amber-400">
+          Only fixed national holidays are shown for {year}. Festival holidays and the summer vacation will be added once the Court publishes its official calendar.
+        </p>
+      )}
+      <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
+        <li>Court working hours: 10:30 AM to 4:30 PM</li>
+        <li>Sundays are non-working days</li>
+        {data?.notes.map((note) => <li key={note}>{note}</li>)}
+      </ul>
+    </Card>
+  );
+};
 
 export function CourtCalendar() {
   const [events, setEvents] = useState<Event[]>([]);
@@ -100,13 +90,12 @@ export function CourtCalendar() {
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
   const [isNewEventModalOpen, setIsNewEventModalOpen] = useState(false);
   const [newEvent, setNewEvent] = useState<Partial<Event>>({});
+  // The year currently shown in the calendar (follows the prev/next buttons)
+  const [viewYear, setViewYear] = useState(new Date().getFullYear());
 
   useEffect(() => {
     // Combine all calendar events
-    setEvents([
-      ...HOLIDAYS_2025,
-      ...PARTIAL_WORKING_DAYS,
-    ]);
+    setEvents([...COURT_CLOSURE_EVENTS]);
   }, []);
 
   const handleEventClick = (info: any) => {
@@ -121,11 +110,7 @@ export function CourtCalendar() {
     const date = new Date(selectInfo.start);
     
     // Check if it's a holiday
-    const isHoliday = HOLIDAYS_2025.some(holiday => {
-      const holidayStart = new Date(holiday.start);
-      const holidayEnd = holiday.end ? new Date(holiday.end) : holidayStart;
-      return date >= holidayStart && date <= holidayEnd;
-    });
+    const isHoliday = isCourtHoliday(date);
 
     // Check if it's a Sunday
     const isSunday = date.getDay() === 0;
@@ -163,8 +148,8 @@ export function CourtCalendar() {
     <div className="space-y-4">
       <div className="p-4 bg-background rounded-lg shadow-lg">
         <div className="mb-6">
-          <h2 className="text-2xl font-bold text-primary">Supreme Court Calendar 2025</h2>
-          <p className="text-muted-foreground">Court schedule and holidays</p>
+          <h2 className="text-2xl font-bold text-primary">Supreme Court Calendar {viewYear}</h2>
+          <p className="text-muted-foreground">Court schedule and holidays based on Indian Judiciary</p>
         </div>
 
         <div className="rounded-lg border bg-card">
@@ -190,9 +175,10 @@ export function CourtCalendar() {
             slotMaxTime="16:30:00"
             allDaySlot={true}
             slotDuration="00:30:00"
-            selectConstraint={{
-              start: '2025-01-01',
-              end: '2025-12-31',
+            datesSet={(info) => {
+              // Use the middle of the visible range so a month view that starts in late December still counts as January's year
+              const middle = new Date((info.start.getTime() + info.end.getTime()) / 2);
+              setViewYear(middle.getFullYear());
             }}
             businessHours={{
               daysOfWeek: [1, 2, 3, 4, 5], // Monday - Friday
@@ -213,7 +199,7 @@ export function CourtCalendar() {
         </div>
 
         <Legend />
-        <Notes />
+        <Notes year={viewYear} />
       </div>
 
       {/* Event Details Modal */}
@@ -229,7 +215,7 @@ export function CourtCalendar() {
             <div className="space-y-2">
               {selectedEvent?.status && (
                 <Badge variant={selectedEvent?.status === 'scheduled' ? 'default' : 
-                             selectedEvent?.status === 'completed' ? 'success' : 'destructive'}>
+                             selectedEvent?.status === 'completed' ? 'outline' : 'destructive'}>
                   {selectedEvent?.status}
                 </Badge>
               )}

@@ -19,6 +19,11 @@ exports.protect = async (req, res, next) => {
       return res.status(401).json({ message: 'Token is not valid' });
     }
 
+    // A token issued before an account was suspended or deactivated stops working immediately
+    if (user.status !== 'active') {
+      return res.status(403).json({ code: 'ACCOUNT_NOT_ACTIVE', message: 'Your account is not active' });
+    }
+
     // Add user to request
     req.user = user;
     next();
