@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import logo from "../assets/logo.png"
@@ -58,9 +58,14 @@ export function Navbar() {
     setIsMenuOpen(false);
   }, [location.pathname]);
 
+  const navigate = useNavigate();
+
   const handleLogout = () => {
     logout();
     setIsMenuOpen(false);
+    // Leave the page the user was on (it may show private case data).
+    // `replace` stops the Back button from returning to it.
+    navigate("/", { replace: true });
   };
 
   return (
