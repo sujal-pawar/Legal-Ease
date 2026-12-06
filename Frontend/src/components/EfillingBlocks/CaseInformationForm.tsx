@@ -392,14 +392,10 @@ const CaseInformationForm: React.FC<CaseInformationFormProps> = React.memo(({
                 type="button"
                 variant="outline"
                 onClick={onBack}
-                className="text-black border-black hover:bg-black/5"
               >
                 Back
               </Button>
-              <Button 
-                type="submit" 
-                className="bg-primary hover:bg-primary/90 text-black"
-              >
+              <Button type="submit">
                 Submit Case
               </Button>
             </div>

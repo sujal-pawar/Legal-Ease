@@ -329,10 +329,7 @@ const eFilingSteps = [
                   </div>
   
                   <div className="flex justify-center pt-6">
-                    <Button 
-                      onClick={handleStartNew}
-                      className="bg-primary hover:bg-primary/90 text-white"
-                    >
+                    <Button onClick={handleStartNew}>
                       Start New E-Filing
                     </Button>
                   </div>
